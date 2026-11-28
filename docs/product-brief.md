@@ -6,7 +6,9 @@
 
 ## Purpose
 
-ShiftMate is a web application designed to help students who work part-time manage their work shifts, school responsibilities, and estimated earnings in one place.
+ShiftMate is a web application designed to help students who work part-time manage their work shifts, school responsibilities, study time, and estimated earnings in one place.
+
+The application also helps students create flexible study plans based on their selected subjects, subject difficulty, upcoming exams, and daily study limits.
 
 ## Target User
 
@@ -14,81 +16,98 @@ The main users are high school and university students who work part-time while 
 
 ## Problem
 
-Students who work while attending school often struggle to manage work shifts, exams, assignments, and study sessions.
+Students who work while attending school often struggle to manage their work shifts, classes, exams, assignments, and study sessions.
 
-Using separate calendars or notes can lead to scheduling conflicts, missed deadlines, and difficulty keeping track of working hours and earnings.
+They may also find it difficult to decide when to study and how much time to spend on different subjects.
 
-ShiftMate aims to solve this problem by organizing work and school information in one application.
+Using separate calendars or notes can lead to scheduling conflicts, missed deadlines, and difficulty keeping track of working hours.
+
+ShiftMate aims to solve these problems by bringing everything together in one application and helping students organize their time more easily.
 
 ## Data We Will Use
 
-Unlike our previous Game Discovery project, ShiftMate will not use a predefined dataset.
+Unlike my previous Game Discovery project, ShiftMate will not use a predefined dataset.
 
-Users will enter their own information, which will be stored in a SQLite database.
+Students will enter their own information, which will be saved in a SQLite database.
 
 The application will use:
 
-- Work shifts (date, start time, end time)
-- Hourly wage
-- School events (exams, assignments, and study sessions)
-- Event dates and times
-- Working hours calculated from shifts
-- Estimated gross earnings
+- Work shifts (date, start time, end time, and optional workplace). 
+- Hourly wage.
+- School subjects and difficulty levels (Easy, Medium, Difficult).
+- Classes, exams, and assignment deadlines.
+- Daily study limits.
+- Study sessions (subject, date, duration, optional start time, and status).
+- Working hours calculated from saved shifts.
+- Estimated gross earnings.
 
 ## Main User Flow
 
-1. The user opens the ShiftMate website.
-2. The user enters their hourly wage.
-3. The user adds upcoming work shifts.
-4. The user adds school events and deadlines.
-5. The application saves the information in the database.
-6. The user views their work and school activities together.
-7. The system calculates working hours and estimated gross earnings.
-8. The system warns the user if a work shift overlaps with a timed school event.
-9. The user can update or delete shifts and school events when plans change.
+1. The student opens ShiftMate.
+2. The student adds their work shifts and hourly wage.
+3. The student adds school subjects, classes, exams, and assignment deadlines.
+4. The application saves the information in SQLite.
+5. The student opens the Study Planner and selects subjects and a daily study limit.
+6. The student can request study recommendations or enter study durations manually.
+7. The student reviews, adjusts, and saves their study sessions.
+8. The student views work, school, and study activities together in the Weekly Schedule.
+9. The system displays warnings if timed activities overlap.
+10. The system calculates working hours and estimated gross earnings.
+11. The student can mark study sessions as Completed or Skipped, or reschedule them.
+12. Skipped sessions display a reminder on the Weekly Schedule page the following day.
 
 ## Minimum Viable Product (MVP)
 
-The first working version of ShiftMate will include five essential features.
+The first working version of ShiftMate will include five main features.
 
-### 1. Work Shift Management
-- Add new shifts.
-- Edit or delete existing shifts.
-- Save shift dates and start/end times.
+# 1. Work Shift Management
 
-### 2. School Event Management
-- Add, edit, and delete school events.
-- Support three event types: exams, assignments, and study sessions.
-- Assignments have a due date and an optional due time.
-- Exams and study sessions have a date, start time, and end time.
-- Save all school events in the SQLite database.
-- Only events with start and end times are used for scheduling conflict detection.
+- Add, edit, and delete work shifts.
+- Save shift dates, times, and optional workplace information.
+- Support overnight shifts.
 
-### 3. Combined Schedule
-- Display work shifts and school events in a simple weekly list, grouped by date.
-- Allow users to view their weekly schedule.
-- Clearly distinguish work activities from school activities.
+# 2. School and Subject Management
 
-### 4. Working Hours and Earnings
-- Allow users to enter a basic hourly wage.
+- Add, edit, and delete school subjects.
+- Assign difficulty levels to subjects.
+- Manage classes, exams, and assignment deadlines.
+- Save school information in SQLite.
+
+# 3. Weekly Schedule and Conflict Detection
+
+- Display work shifts, school events, and study sessions in a weekly list.
+- Group activities by date.
+- Allow students to view previous and upcoming weeks.
+- Display warnings when timed activities overlap.
+
+# 4. Personalized Study Planner
+
+- Allow students to choose which subjects they want to study.
+- Set a maximum daily study duration.
+- Suggest study durations based on subject difficulty and upcoming exams.
+- Allow students to adjust recommended study durations.
+- Save study sessions.
+- Mark sessions as Completed or Skipped, or manually reschedule them.
+- Display next-day reminders for skipped sessions on the Weekly Schedule page.
+- The recommendations will use simple JavaScript rules, not AI or machine learning.
+
+# 5. Working Hours and Earnings
+
+- Allow students to save an hourly wage
 - Calculate working hours from saved shifts.
 - Display estimated gross earnings.
-
-### 5. Conflict Detection
-- Detect overlapping work shifts and timed school events.
-- Display warnings when conflicts occur.
-- Allow users to edit conflicting events.
+- Exclude taxes, breaks, and additional pay rates.
 
 ## Should Have
 
-These features are important but can be added after the MVP works:
+These features could improve the application after the main MVP features are working:
 
-- Dashboard with monthly work statistics.
+- Monthly work statistics.
 - Monthly calendar navigation.
-- Different colors for work and school activities.
+-Different colors for work and school activities.
 - Search and filtering of shifts and school events.
-- Helpful messages when no information is available.
-- Improved responsive layout for smaller screens.
+
+The application will already include a responsive layout and helpful error and empty-state messages as part of its basic requirements.
 
 ## Could Have
 
