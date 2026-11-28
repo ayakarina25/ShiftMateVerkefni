@@ -49,6 +49,12 @@ function initializeDatabase(databasePath = defaultDatabasePath) {
       status TEXT NOT NULL CHECK (status IN ('Planned', 'Completed', 'Skipped'))
     );
 
+    CREATE TABLE IF NOT EXISTS daily_subject_selections (
+      study_date TEXT NOT NULL,
+      subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+      PRIMARY KEY (study_date, subject_id)
+    );
+
     CREATE TABLE IF NOT EXISTS settings (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       hourly_wage REAL NOT NULL CHECK (hourly_wage >= 0)

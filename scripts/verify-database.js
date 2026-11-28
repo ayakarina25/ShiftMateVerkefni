@@ -12,6 +12,7 @@ const testDatabasePath = path.join(
 
 const expectedTables = [
   'daily_study_limits',
+  'daily_subject_selections',
   'school_events',
   'settings',
   'study_sessions',
@@ -35,6 +36,8 @@ try {
   const studySessionForeignKeys = database.pragma('foreign_key_list(study_sessions)');
   assert(studySessionForeignKeys.some((key) => key.table === 'subjects'));
   assert(studySessionForeignKeys.some((key) => key.table === 'daily_study_limits'));
+  const dailySelectionForeignKeys = database.pragma('foreign_key_list(daily_subject_selections)');
+  assert(dailySelectionForeignKeys.some((key) => key.table === 'subjects' && key.on_delete === 'CASCADE'));
   assert.equal(database.pragma('foreign_keys')[0].foreign_keys, 1);
 
   const subjectId = database
@@ -59,6 +62,10 @@ try {
       VALUES (?, ?, ?, ?, ?)
     `)
     .run(subjectId, studyDate, 30, '17:00', 'Planned').lastInsertRowid;
+  database
+    .prepare('INSERT INTO daily_subject_selections (study_date, subject_id) VALUES (?, ?)')
+    .run(studyDate, subjectId);
+  assert.equal(database.prepare('SELECT COUNT(*) AS count FROM study_sessions').get().count, 1);
   database.prepare('INSERT INTO settings (hourly_wage) VALUES (?)').run(1800);
 
   database.close();
@@ -79,12 +86,20 @@ try {
   );
   assert.equal(database.prepare('SELECT hourly_wage FROM settings').get().hourly_wage, 1800);
   assert.equal(database.prepare('SELECT duration_minutes FROM study_sessions WHERE id = ?').get(sessionId).duration_minutes, 30);
+  assert.equal(
+    database.prepare('SELECT subject_id FROM daily_subject_selections WHERE study_date = ?').get(studyDate).subject_id,
+    subjectId
+  );
 
   database.prepare('DELETE FROM subjects WHERE id = ?').run(subjectId);
   assert.equal(database.prepare('SELECT COUNT(*) AS count FROM study_sessions WHERE id = ?').get(sessionId).count, 0);
+  assert.equal(
+    database.prepare('SELECT COUNT(*) AS count FROM daily_subject_selections WHERE study_date = ?').get(studyDate).count,
+    0
+  );
   assert.equal(database.prepare('SELECT subject_id FROM school_events WHERE id = ?').get(eventId).subject_id, null);
 
-  console.log('Database check passed: six tables, foreign keys, saved records, retrieval, and persistence.');
+  console.log('Database check passed: seven tables, foreign keys, saved records, retrieval, and persistence.');
 } finally {
   if (database && database.open) {
     database.close();

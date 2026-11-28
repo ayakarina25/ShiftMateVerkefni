@@ -31,6 +31,16 @@ The database is created automatically at `data/shiftmate.db` when the applicatio
 - Study Planner: `/study-planner`
 - Earnings: `/earnings`
 
+## Manage work shifts
+
+Open `/shifts` to add a shift with a date, start time, end time, and optional workplace. Saved shifts appear on the same page, where you can edit them or delete them after confirming. Times use the 24-hour format; an end time earlier than the start time means the shift ends the next day.
+
+## Manage subjects
+
+Open `/school` to add subjects with an Easy, Medium, or Difficult level. You can edit or delete saved subjects; deleting one also removes its linked study sessions.
+
+Open `/study-planner` to choose which saved subjects you plan to study on a date. These choices do not create study sessions or recommendations.
+
 ## Check the database
 
 Run the database verification script to check the tables, relationships, and saving and retrieving records:
