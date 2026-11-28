@@ -1,0 +1,14 @@
+{
+  "name": "shiftmate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A local work and study schedule manager for students.",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}
