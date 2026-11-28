@@ -6,21 +6,28 @@ ShiftMate is a local web application designed to help students organize work and
 
 - Node.js and npm
 
+## Install dependencies
+
+Open a terminal in the project folder and run:
+
+```bash
+npm install
+```
+
 ## Run the application
 
-1. Open a terminal in the project folder.
-2. Install the dependencies:
+```bash
+npm start
+```
 
-   ```bash
-   npm install
-   ```
+The database is created automatically at `data/shiftmate.db` when the application starts. The home page is available at [http://localhost:3000](http://localhost:3000).
 
-3. Start the server:
+## Check the database
 
-   ```bash
-   npm start
-   ```
+Run the database verification script to check the tables, relationships, and saving and retrieving records:
 
-4. Open [http://localhost:3000](http://localhost:3000) in your browser.
+```bash
+npm run db:check
+```
 
-The home page displays **Welcome to ShiftMate**. Stop the server by pressing `Ctrl+C` in the terminal.
+The script uses a temporary database and removes it after the check. Stop the server by pressing `Ctrl+C` in the terminal.

@@ -6,9 +6,11 @@
   "main": "server.js",
   "type": "commonjs",
   "scripts": {
+    "db:check": "node scripts/verify-database.js",
     "start": "node server.js"
   },
   "dependencies": {
+    "better-sqlite3": "^13.2.0",
     "express": "^5.3.0"
   }
 }
