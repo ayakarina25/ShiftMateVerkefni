@@ -22,6 +22,15 @@ npm start
 
 The database is created automatically at `data/shiftmate.db` when the application starts. The home page is available at [http://localhost:3000](http://localhost:3000).
 
+## Pages
+
+- Home: `/`
+- Weekly Schedule: `/schedule`
+- Work Shifts: `/shifts`
+- School: `/school`
+- Study Planner: `/study-planner`
+- Earnings: `/earnings`
+
 ## Check the database
 
 Run the database verification script to check the tables, relationships, and saving and retrieving records:
