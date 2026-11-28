@@ -39,7 +39,11 @@ Open `/shifts` to add a shift with a date, start time, end time, and optional wo
 
 Open `/school` to add subjects with an Easy, Medium, or Difficult level. You can edit or delete saved subjects; deleting one also removes its linked study sessions.
 
-Open `/study-planner` to choose which saved subjects you plan to study on a date. These choices do not create study sessions or recommendations.
+The School page also lets you manage classes, exams, and assignments. Classes require start and end times. Exams may be untimed or have both times, while assignments use a deadline date and optional due time.
+
+Open `/study-planner` to choose a date, save its maximum study duration in minutes, and review that day's saved subject selections and study sessions. Daily subject selections remain separate from sessions: selecting a subject does not create a session.
+
+To add a session, choose a saved subject, enter a positive duration in 15-minute increments, and optionally enter a start time. New sessions are saved as Planned. Planned and Completed sessions together cannot exceed the daily limit; Skipped sessions do not count. A limit of zero prevents sessions from being added. You can edit or delete Planned sessions, but completing, skipping, and rescheduling sessions are not available yet.
 
 ## Check the database
 

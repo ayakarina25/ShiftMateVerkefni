@@ -33,7 +33,7 @@ const pages = {
   '/study-planner': {
     label: 'Study Planner',
     title: 'Study Planner',
-    description: 'Choose which saved subjects you want to study each day.'
+    description: 'Set a daily study limit and plan sessions with your saved subjects.'
   },
   '/earnings': {
     label: 'Earnings',
@@ -56,6 +56,19 @@ const subjectSuccessMessages = {
 
 const selectionSuccessMessages = {
   saved: 'Daily subject selection saved successfully.'
+};
+
+const studySuccessMessages = {
+  limitSaved: 'Daily study limit saved successfully.',
+  sessionAdded: 'Study session saved successfully.',
+  sessionUpdated: 'Study session updated successfully.',
+  sessionDeleted: 'Study session deleted successfully.'
+};
+
+const eventSuccessMessages = {
+  added: 'School event added successfully.',
+  updated: 'School event updated successfully.',
+  deleted: 'School event deleted successfully.'
 };
 
 function escapeHtml(value) {
@@ -176,6 +189,153 @@ function validateSubjectSelection(formValues = {}) {
   }
 
   return { selection: { studyDate, subjectIds } };
+}
+
+function validateDailyStudyLimit(formValues = {}) {
+  const studyDate = typeof formValues.study_date === 'string' ? formValues.study_date.trim() : '';
+  const rawMinutes = typeof formValues.max_minutes === 'string' ? formValues.max_minutes.trim() : '';
+
+  if (!studyDate || !isValidDate(studyDate)) {
+    return { error: 'Choose a valid date in YYYY-MM-DD format.' };
+  }
+
+  if (!/^\d+$/.test(rawMinutes) || !Number.isSafeInteger(Number(rawMinutes))) {
+    return { error: 'Enter the daily study limit as a whole number of minutes.' };
+  }
+
+  return {
+    dailyLimit: {
+      studyDate,
+      maxMinutes: Number(rawMinutes)
+    }
+  };
+}
+
+function validateStudySession(formValues = {}) {
+  const studyDate = typeof formValues.study_date === 'string' ? formValues.study_date.trim() : '';
+  const subjectValue = typeof formValues.subject_id === 'string' ? formValues.subject_id.trim() : '';
+  const rawDuration = typeof formValues.duration_minutes === 'string'
+    ? formValues.duration_minutes.trim()
+    : '';
+  const startTime = typeof formValues.start_time === 'string' ? formValues.start_time.trim() : '';
+
+  if (!studyDate || !isValidDate(studyDate)) {
+    return { error: 'Choose a valid study date in YYYY-MM-DD format.' };
+  }
+
+  if (!/^[1-9]\d*$/.test(subjectValue) || !Number.isSafeInteger(Number(subjectValue))) {
+    return { error: 'Choose a saved subject for the study session.' };
+  }
+
+  if (!/^\d+$/.test(rawDuration) || !Number.isSafeInteger(Number(rawDuration))) {
+    return { error: 'Enter a positive duration in 15-minute increments.' };
+  }
+
+  const durationMinutes = Number(rawDuration);
+  if (durationMinutes <= 0 || durationMinutes % 15 !== 0) {
+    return { error: 'Study session duration must be a positive multiple of 15 minutes.' };
+  }
+
+  if (startTime && !isValidTime(startTime)) {
+    return { error: 'Enter a valid start time in 24-hour HH:MM format, or leave it blank.' };
+  }
+
+  if (startTime && timeToMinutes(startTime) + durationMinutes >= 24 * 60) {
+    return { error: 'A timed study session must finish before the next day.' };
+  }
+
+  return {
+    studySession: {
+      studyDate,
+      subjectId: Number(subjectValue),
+      durationMinutes,
+      startTime: startTime || null
+    }
+  };
+}
+
+function validateSchoolEvent(formValues = {}) {
+  const title = typeof formValues.title === 'string' ? formValues.title.trim() : '';
+  const type = typeof formValues.type === 'string' ? formValues.type : '';
+  const date = typeof formValues.date === 'string' ? formValues.date.trim() : '';
+  const startTimeField = type === 'exam' ? formValues.exam_start_time : formValues.start_time;
+  const endTimeField = type === 'exam' ? formValues.exam_end_time : formValues.end_time;
+  const startTime = typeof startTimeField === 'string' ? startTimeField.trim() : '';
+  const endTime = typeof endTimeField === 'string' ? endTimeField.trim() : '';
+  const dueTime = typeof formValues.due_time === 'string' ? formValues.due_time.trim() : '';
+  const subjectValue = formValues.subject_id === undefined || formValues.subject_id === null
+    ? ''
+    : formValues.subject_id;
+
+  if (!['class', 'exam', 'assignment'].includes(type)) {
+    return { error: 'Choose Class, Exam, or Assignment as the event type.' };
+  }
+
+  if (!title) {
+    return { error: 'Event title is required.' };
+  }
+
+  if (!date || !isValidDate(date)) {
+    return { error: 'Enter a valid date in YYYY-MM-DD format.' };
+  }
+
+  if (typeof subjectValue !== 'string') {
+    return { error: 'Choose a saved subject or leave the subject blank.' };
+  }
+
+  const subjectIdText = subjectValue.trim();
+  if (subjectIdText && !/^[1-9]\d*$/.test(subjectIdText)) {
+    return { error: 'Choose a saved subject or leave the subject blank.' };
+  }
+
+  const subjectId = subjectIdText ? Number(subjectIdText) : null;
+  if (subjectId !== null && !Number.isSafeInteger(subjectId)) {
+    return { error: 'Choose a saved subject or leave the subject blank.' };
+  }
+
+  if (type === 'class') {
+    if (!startTime || !endTime) {
+      return { error: 'Classes require both a start time and an end time.' };
+    }
+
+    if (!isValidTime(startTime) || !isValidTime(endTime)) {
+      return { error: 'Enter valid times in 24-hour HH:MM format.' };
+    }
+
+    if (timeToMinutes(endTime) <= timeToMinutes(startTime)) {
+      return { error: 'The end time must be later than the start time.' };
+    }
+  }
+
+  if (type === 'exam') {
+    if (Boolean(startTime) !== Boolean(endTime)) {
+      return { error: 'For exams, enter both times or leave both blank.' };
+    }
+
+    if (startTime && (!isValidTime(startTime) || !isValidTime(endTime))) {
+      return { error: 'Enter valid times in 24-hour HH:MM format.' };
+    }
+
+    if (startTime && timeToMinutes(endTime) <= timeToMinutes(startTime)) {
+      return { error: 'The exam end time must be later than its start time.' };
+    }
+  }
+
+  if (type === 'assignment' && dueTime && !isValidTime(dueTime)) {
+    return { error: 'Enter a valid due time in 24-hour HH:MM format.' };
+  }
+
+  return {
+    schoolEvent: {
+      subject_id: subjectId,
+      title,
+      type,
+      date,
+      start_time: type === 'class' || type === 'exam' ? startTime || null : null,
+      end_time: type === 'class' || type === 'exam' ? endTime || null : null,
+      due_time: type === 'assignment' ? dueTime || null : null
+    }
+  };
 }
 
 function getLocalDateString(date = new Date()) {
@@ -307,10 +467,216 @@ function renderSubjectList(subjects) {
   return `<ul class="subject-list">${items}</ul>`;
 }
 
+function renderSchoolEventForm(editingEvent, formValues, subjects, errorMessage) {
+  const isEditing = Boolean(editingEvent);
+  const values = formValues || editingEvent || {};
+  const type = ['class', 'exam', 'assignment'].includes(values.type) ? values.type : 'class';
+  const action = isEditing ? `/school/events/${editingEvent.id}/edit` : '/school/events';
+  const examStartTime = values.exam_start_time === undefined ? values.start_time : values.exam_start_time;
+  const examEndTime = values.exam_end_time === undefined ? values.end_time : values.exam_end_time;
+  const subjectOptions = subjects.map((subject) => {
+    const selected = String(values.subject_id || '') === String(subject.id) ? ' selected' : '';
+    return `<option value="${subject.id}"${selected}>${escapeHtml(subject.name)}</option>`;
+  }).join('');
+
+  return `
+        <section class="event-section" aria-labelledby="event-form-title">
+          <h2 id="event-form-title">${isEditing ? 'Edit school event' : 'Add a school event'}</h2>
+          ${errorMessage ? `<p class="notice notice-error" role="alert">${escapeHtml(errorMessage)}</p>` : ''}
+          <form class="event-form" method="post" action="${action}">
+            <label>
+              Event type
+              <select id="event-type" name="type" required>
+                <option value="class"${type === 'class' ? ' selected' : ''}>Class</option>
+                <option value="exam"${type === 'exam' ? ' selected' : ''}>Exam</option>
+                <option value="assignment"${type === 'assignment' ? ' selected' : ''}>Assignment</option>
+              </select>
+            </label>
+            <label>
+              Event title
+              <input name="title" type="text" required value="${escapeHtml(values.title || '')}">
+            </label>
+            <label>
+              <span id="event-date-label">Date</span>
+              <input name="date" type="date" required value="${escapeHtml(values.date || '')}">
+            </label>
+            <label>
+              Related subject <span class="optional-label">(optional)</span>
+              <select name="subject_id">
+                <option value="">No related subject</option>
+                ${subjectOptions}
+              </select>
+            </label>
+            <fieldset class="event-fields" data-event-fields="class"${type === 'class' ? '' : ' hidden'}>
+              <legend>Class time</legend>
+              <label>
+                Start time
+                <input name="start_time" type="time" step="60" required data-required="true" value="${escapeHtml(values.start_time || '')}">
+              </label>
+              <label>
+                End time
+                <input name="end_time" type="time" step="60" required data-required="true" value="${escapeHtml(values.end_time || '')}">
+              </label>
+            </fieldset>
+            <fieldset class="event-fields" data-event-fields="exam"${type === 'exam' ? '' : ' hidden'}>
+              <legend>Exam time <span class="optional-label">(optional, enter both or neither)</span></legend>
+              <label>
+                Start time
+                <input name="exam_start_time" type="time" step="60" data-required="false" value="${escapeHtml(examStartTime || '')}">
+              </label>
+              <label>
+                End time
+                <input name="exam_end_time" type="time" step="60" data-required="false" value="${escapeHtml(examEndTime || '')}">
+              </label>
+            </fieldset>
+            <fieldset class="event-fields" data-event-fields="assignment"${type === 'assignment' ? '' : ' hidden'}>
+              <legend>Assignment due time</legend>
+              <label>
+                Due time <span class="optional-label">(optional)</span>
+                <input name="due_time" type="time" step="60" data-required="false" value="${escapeHtml(values.due_time || '')}">
+              </label>
+            </fieldset>
+            <div class="form-actions">
+              <button class="button button-primary" type="submit">${isEditing ? 'Save changes' : 'Add event'}</button>
+              ${isEditing ? '<a class="button button-secondary" href="/school">Cancel</a>' : ''}
+            </div>
+          </form>
+        </section>`;
+}
+
+function renderSchoolEventList(events) {
+  if (events.length === 0) {
+    return '<p class="empty-state">No school events saved yet. Add one using the form above.</p>';
+  }
+
+  const eventItems = events.map((schoolEvent) => {
+    const eventType = {
+      class: 'Class',
+      exam: 'Exam',
+      assignment: 'Assignment'
+    }[schoolEvent.type];
+    const dateLabel = schoolEvent.type === 'assignment' ? 'Deadline' : 'Date';
+    let timeDetails = '';
+    if (schoolEvent.type === 'class') {
+      timeDetails = `<p><strong>Time:</strong> ${escapeHtml(schoolEvent.start_time)}–${escapeHtml(schoolEvent.end_time)}</p>`;
+    } else if (schoolEvent.type === 'exam') {
+      const examTime = schoolEvent.start_time && schoolEvent.end_time
+        ? `${escapeHtml(schoolEvent.start_time)}–${escapeHtml(schoolEvent.end_time)}`
+        : 'Time not set';
+      timeDetails = `<p><strong>Time:</strong> ${examTime}</p>`;
+    } else {
+      timeDetails = `<p><strong>Due time:</strong> ${schoolEvent.due_time ? escapeHtml(schoolEvent.due_time) : 'Not set'}</p>`;
+    }
+
+    return `
+          <li class="school-event-item">
+            <div class="event-details">
+              <h3>${escapeHtml(schoolEvent.title)}</h3>
+              <p><strong>Type:</strong> ${eventType}</p>
+              <p><strong>${dateLabel}:</strong> ${escapeHtml(schoolEvent.date)}</p>
+              ${timeDetails}
+              <p><strong>Subject:</strong> ${schoolEvent.subject_name ? escapeHtml(schoolEvent.subject_name) : 'None'}</p>
+            </div>
+            <div class="event-actions">
+              <a class="button button-secondary" href="/school/events/${schoolEvent.id}/edit">Edit</a>
+              <form method="post" action="/school/events/${schoolEvent.id}/delete" onsubmit="return confirm('Delete this school event?');">
+                <button class="button button-danger" type="submit">Delete</button>
+              </form>
+            </div>
+          </li>`;
+  }).join('');
+
+  return `<ul class="school-event-list">${eventItems}</ul>`;
+}
+
+function renderStudySessionForm(editingSession, formValues, subjects, errorMessage, studyDate) {
+  const isEditing = Boolean(editingSession);
+  const values = formValues || editingSession || {};
+  const sessionDate = values.study_date || studyDate;
+  const action = isEditing
+    ? `/study-planner/sessions/${editingSession.id}/edit`
+    : '/study-planner/sessions';
+  const durationValue = values.duration_minutes === undefined ? '' : values.duration_minutes;
+  const subjectOptions = subjects.map((subject) => {
+    const selected = String(values.subject_id || '') === String(subject.id) ? ' selected' : '';
+    return `<option value="${subject.id}"${selected}>${escapeHtml(subject.name)}</option>`;
+  }).join('');
+
+  return `
+        <section class="study-section" aria-labelledby="study-session-form-title">
+          <h2 id="study-session-form-title">${isEditing ? 'Edit planned study session' : 'Add a study session'}</h2>
+          ${errorMessage ? `<p class="notice notice-error" role="alert">${escapeHtml(errorMessage)}</p>` : ''}
+          ${isEditing
+            ? `<p class="section-description">${escapeHtml(editingSession.subject_name)} on ${escapeHtml(editingSession.study_date)}</p>`
+            : ''}
+          ${subjects.length === 0
+            ? '<p class="empty-state">Add subjects on the <a href="/school">School page</a> before creating study sessions.</p>'
+            : `
+          <form class="study-form" method="post" action="${action}">
+              <input type="hidden" name="study_date" value="${escapeHtml(sessionDate)}">
+            ${isEditing
+              ? `<input type="hidden" name="subject_id" value="${escapeHtml(values.subject_id || '')}">`
+              : `<label>
+                  Subject
+                  <select name="subject_id" required>
+                    <option value="">Choose a saved subject</option>
+                    ${subjectOptions}
+                  </select>
+                </label>`}
+            <label>
+              Duration (minutes)
+              <input name="duration_minutes" type="number" min="15" step="15" required value="${escapeHtml(durationValue)}">
+            </label>
+            <label>
+              Start time <span class="optional-label">(optional)</span>
+              <input name="start_time" type="time" step="60" value="${escapeHtml(values.start_time || '')}">
+            </label>
+            <div class="form-actions">
+              <button class="button button-primary" type="submit">${isEditing ? 'Save changes' : 'Add session'}</button>
+              ${isEditing ? `<a class="button button-secondary" href="/study-planner?date=${encodeURIComponent(editingSession.study_date)}">Cancel</a>` : ''}
+            </div>
+          </form>`}
+        </section>`;
+}
+
+function renderStudySessionList(sessions) {
+  if (sessions.length === 0) {
+    return '<p class="empty-state">No study sessions saved for this date yet.</p>';
+  }
+
+  const items = sessions.map((session) => `
+          <li class="study-session-item">
+            <div class="study-session-details">
+              <h3>${escapeHtml(session.subject_name)}</h3>
+              <p><strong>Duration:</strong> ${escapeHtml(session.duration_minutes)} minutes</p>
+              <p><strong>Start time:</strong> ${session.start_time ? escapeHtml(session.start_time) : 'Not set'}</p>
+              <p><strong>Status:</strong> ${escapeHtml(session.status)}</p>
+            </div>
+            ${session.status === 'Planned'
+              ? `<div class="study-session-actions">
+                  <a class="button button-secondary" href="/study-planner/sessions/${session.id}/edit">Edit</a>
+                  <form method="post" action="/study-planner/sessions/${session.id}/delete" onsubmit="return confirm('Delete this planned study session?');">
+                    <button class="button button-danger" type="submit">Delete</button>
+                  </form>
+                </div>`
+              : ''}
+          </li>`).join('');
+
+  return `<ul class="study-session-list">${items}</ul>`;
+}
+
 function renderStudySelection(options) {
   const subjects = options.subjects || [];
   const studyDate = options.studyDate || getLocalDateString();
   const selectedIds = new Set((options.selectedSubjectIds || []).map(String));
+  const dailyLimit = options.dailyLimit || null;
+  const activeMinutes = options.activeStudyMinutes || 0;
+  const remainingMinutes = dailyLimit ? dailyLimit.max_minutes - activeMinutes : null;
+  const limitInputValue = options.dailyLimitValues && options.dailyLimitValues.max_minutes !== undefined
+    ? options.dailyLimitValues.max_minutes
+    : dailyLimit
+      ? dailyLimit.max_minutes
+      : '';
   const choices = subjects.map((subject) => `
                 <li>
                   <label>
@@ -320,9 +686,51 @@ function renderStudySelection(options) {
                 </li>`).join('');
 
   return `
+        <section class="study-date-section" aria-labelledby="study-date-title">
+          <h2 id="study-date-title">Choose a study date</h2>
+          <form class="study-date-form" method="get" action="/study-planner">
+            <label>
+              Study date
+              <input name="date" type="date" required value="${escapeHtml(studyDate)}">
+            </label>
+            <div class="form-actions">
+              <button class="button button-secondary" type="submit">View date</button>
+            </div>
+          </form>
+        </section>
+        ${options.studySuccessMessage ? `<p class="notice notice-success" role="status">${escapeHtml(options.studySuccessMessage)}</p>` : ''}
+        <section class="study-section" aria-labelledby="daily-limit-title">
+          <h2 id="daily-limit-title">Daily study limit</h2>
+          ${options.dailyLimitError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.dailyLimitError)}</p>` : ''}
+          <p class="section-description">${dailyLimit
+            ? `Saved limit for ${escapeHtml(studyDate)}: ${escapeHtml(dailyLimit.max_minutes)} minutes.`
+            : 'No daily study limit has been saved for this date yet.'}</p>
+          <form class="study-limit-form" method="post" action="/study-planner/limits">
+            <input type="hidden" name="study_date" value="${escapeHtml(studyDate)}">
+            <label>
+              Maximum study duration (minutes)
+              <input name="max_minutes" type="number" min="0" step="1" required value="${escapeHtml(limitInputValue)}">
+            </label>
+            <div class="form-actions">
+              <button class="button button-primary" type="submit">Save daily limit</button>
+            </div>
+          </form>
+        </section>
+        <section class="study-section" aria-labelledby="study-sessions-title">
+          <h2 id="study-sessions-title">Study sessions for ${escapeHtml(studyDate)}</h2>
+          ${options.sessionError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.sessionError)}</p>` : ''}
+          <div class="study-totals" aria-live="polite">
+            <p><strong>Active study duration:</strong> ${activeMinutes} minutes</p>
+            <p><strong>Remaining today:</strong> ${remainingMinutes === null ? 'Set a daily limit first' : `${Math.max(0, remainingMinutes)} minutes`}</p>
+          </div>
+          ${options.sessionsAvailable === false
+            ? '<p class="empty-state">Study sessions could not be loaded. Please try again.</p>'
+            : renderStudySessionList(options.studySessions || [])}
+        </section>
+        ${renderStudySessionForm(options.editingSession, options.sessionFormValues, subjects, options.sessionFormError, studyDate)}
         <section class="selection-section" aria-labelledby="selection-title">
           <h2 id="selection-title">Choose subjects for a day</h2>
-          <p class="section-description">Save which subjects you plan to focus on. This does not create study sessions or recommendations.</p>
+          <p class="section-description">Save subjects you may want to focus on. This selection does not create study sessions.</p>
           ${options.selectionSuccessMessage ? `<p class="notice notice-success" role="status">${escapeHtml(options.selectionSuccessMessage)}</p>` : ''}
           ${options.selectionError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.selectionError)}</p>` : ''}
           ${options.subjectsAvailable === false
@@ -377,10 +785,21 @@ function renderPage(currentPath, options = {}) {
           ${options.subjectsAvailable === false
             ? '<p class="empty-state">Saved subjects are unavailable right now.</p>'
             : renderSubjectList(options.subjects || [])}
+        </section>
+        ${options.eventSuccessMessage ? `<p class="notice notice-success" role="status">${escapeHtml(options.eventSuccessMessage)}</p>` : ''}
+        ${renderSchoolEventForm(options.editingEvent, options.eventFormValues, options.subjects || [], options.eventFormError)}
+        <section class="event-section" aria-labelledby="saved-events-title">
+          <h2 id="saved-events-title">Saved school events</h2>
+          ${options.eventsAvailable === false
+            ? '<p class="empty-state">Saved school events are unavailable right now.</p>'
+            : renderSchoolEventList(options.schoolEvents || [])}
         </section>`
     : '';
   const studyPlannerContent = currentPath === '/study-planner'
     ? renderStudySelection(options)
+    : '';
+  const schoolEventScript = currentPath === '/school'
+    ? '<script src="/school-events.js" defer></script>'
     : '';
 
   return `<!DOCTYPE html>
@@ -390,6 +809,7 @@ function renderPage(currentPath, options = {}) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${page.title} | ShiftMate</title>
     <link rel="stylesheet" href="/styles.css">
+    ${schoolEventScript}
   </head>
   <body>
     <header class="site-header">
@@ -427,13 +847,25 @@ function sendSchoolPage(response, options = {}, status = 200) {
     const subjects = app.locals.database
       .prepare('SELECT id, name, difficulty FROM subjects ORDER BY name COLLATE NOCASE, id')
       .all();
-    return response.status(status).type('html').send(renderPage('/school', { ...options, subjects }));
+    const schoolEvents = app.locals.database
+      .prepare(`
+        SELECT school_events.id, school_events.subject_id, school_events.title, school_events.type,
+          school_events.date, school_events.start_time, school_events.end_time, school_events.due_time,
+          subjects.name AS subject_name
+        FROM school_events
+        LEFT JOIN subjects ON school_events.subject_id = subjects.id
+        ORDER BY school_events.date ASC, school_events.id ASC
+      `)
+      .all();
+    return response.status(status).type('html').send(renderPage('/school', { ...options, subjects, schoolEvents }));
   } catch (error) {
-    console.error('Failed to load subjects:', error);
+    console.error('Failed to load school information:', error);
     return response.status(500).type('html').send(renderPage('/school', {
       ...options,
       subjectsAvailable: false,
-      formError: 'Subjects could not be loaded. Please try again.'
+      eventsAvailable: false,
+      formError: 'School information could not be loaded. Please try again.',
+      eventFormError: 'School information could not be loaded. Please try again.'
     }));
   }
 }
@@ -447,20 +879,46 @@ function sendStudyPlannerPage(response, studyDate, options = {}, status = 200) {
       .prepare('SELECT subject_id FROM daily_subject_selections WHERE study_date = ?')
       .all(studyDate)
       .map((selection) => selection.subject_id);
+    const dailyLimit = app.locals.database
+      .prepare('SELECT study_date, max_minutes FROM daily_study_limits WHERE study_date = ?')
+      .get(studyDate) || null;
+    const studySessions = app.locals.database
+      .prepare(`
+        SELECT study_sessions.id, study_sessions.subject_id, study_sessions.study_date,
+          study_sessions.duration_minutes, study_sessions.start_time, study_sessions.status,
+          subjects.name AS subject_name
+        FROM study_sessions
+        JOIN subjects ON study_sessions.subject_id = subjects.id
+        WHERE study_sessions.study_date = ?
+        ORDER BY study_sessions.start_time IS NULL, study_sessions.start_time, study_sessions.id
+      `)
+      .all(studyDate);
+    const activeStudyMinutes = app.locals.database
+      .prepare(`
+        SELECT COALESCE(SUM(duration_minutes), 0) AS total_minutes
+        FROM study_sessions
+        WHERE study_date = ? AND status IN ('Planned', 'Completed')
+      `)
+      .get(studyDate).total_minutes;
 
     return response.status(status).type('html').send(renderPage('/study-planner', {
       ...options,
       subjects,
       studyDate,
-      selectedSubjectIds
+      selectedSubjectIds,
+      dailyLimit,
+      studySessions,
+      activeStudyMinutes
     }));
   } catch (error) {
-    console.error('Failed to load daily subject selections:', error);
+    console.error('Failed to load study planner information:', error);
     return response.status(500).type('html').send(renderPage('/study-planner', {
       ...options,
       subjectsAvailable: false,
+      sessionsAvailable: false,
       studyDate,
-      selectionError: 'Subjects or saved selections could not be loaded. Please try again.'
+      selectionError: 'Subjects or saved selections could not be loaded. Please try again.',
+      sessionError: 'Study sessions or daily limits could not be loaded. Please try again.'
     }));
   }
 }
@@ -630,7 +1088,175 @@ app.post('/shifts/:id/delete', (request, response) => {
 
 app.get('/school', (request, response) => {
   const subjectSuccessMessage = subjectSuccessMessages[request.query.success];
-  return sendSchoolPage(response, { subjectSuccessMessage });
+  const eventSuccessMessage = eventSuccessMessages[request.query.eventSuccess];
+  return sendSchoolPage(response, { subjectSuccessMessage, eventSuccessMessage });
+});
+
+app.post('/school/events', (request, response) => {
+  const result = validateSchoolEvent(request.body);
+  if (result.error) {
+    return sendSchoolPage(response, {
+      eventFormValues: request.body,
+      eventFormError: result.error
+    }, 400);
+  }
+
+  try {
+    const schoolEvent = result.schoolEvent;
+    if (schoolEvent.subject_id !== null
+      && !app.locals.database.prepare('SELECT id FROM subjects WHERE id = ?').get(schoolEvent.subject_id)) {
+      return sendSchoolPage(response, {
+        eventFormValues: request.body,
+        eventFormError: 'Choose a saved subject or leave the subject blank.'
+      }, 400);
+    }
+
+    app.locals.database
+      .prepare(`
+        INSERT INTO school_events (subject_id, title, type, date, start_time, end_time, due_time)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        schoolEvent.subject_id,
+        schoolEvent.title,
+        schoolEvent.type,
+        schoolEvent.date,
+        schoolEvent.start_time,
+        schoolEvent.end_time,
+        schoolEvent.due_time
+      );
+    return response.redirect(303, '/school?eventSuccess=added');
+  } catch (error) {
+    console.error('Failed to save school event:', error);
+    return sendSchoolPage(response, {
+      eventFormValues: result.schoolEvent,
+      eventFormError: 'The school event could not be saved. Please try again.'
+    }, 500);
+  }
+});
+
+app.get('/school/events/:id/edit', (request, response) => {
+  const eventId = parseId(request.params.id);
+  if (!eventId) {
+    return sendSchoolPage(response, { eventFormError: 'That school event could not be found.' }, 404);
+  }
+
+  try {
+    const editingEvent = app.locals.database
+      .prepare(`
+        SELECT id, subject_id, title, type, date, start_time, end_time, due_time
+        FROM school_events
+        WHERE id = ?
+      `)
+      .get(eventId);
+    if (!editingEvent) {
+      return sendSchoolPage(response, { eventFormError: 'That school event could not be found.' }, 404);
+    }
+
+    return sendSchoolPage(response, { editingEvent });
+  } catch (error) {
+    console.error('Failed to find school event for editing:', error);
+    return sendSchoolPage(response, {
+      eventFormError: 'The school event could not be loaded for editing. Please try again.'
+    }, 500);
+  }
+});
+
+app.post('/school/events/:id/edit', (request, response) => {
+  const eventId = parseId(request.params.id);
+  if (!eventId) {
+    return sendSchoolPage(response, { eventFormError: 'That school event could not be found.' }, 404);
+  }
+
+  let editingEvent;
+  try {
+    editingEvent = app.locals.database
+      .prepare('SELECT id FROM school_events WHERE id = ?')
+      .get(eventId);
+  } catch (error) {
+    console.error('Failed to find school event for validation:', error);
+    return sendSchoolPage(response, {
+      eventFormValues: request.body,
+      eventFormError: 'The school event could not be loaded for editing. Please try again.'
+    }, 500);
+  }
+
+  if (!editingEvent) {
+    return sendSchoolPage(response, { eventFormError: 'That school event could not be found.' }, 404);
+  }
+
+  const result = validateSchoolEvent(request.body);
+  if (result.error) {
+    return sendSchoolPage(response, {
+      editingEvent,
+      eventFormValues: request.body,
+      eventFormError: result.error
+    }, 400);
+  }
+
+  try {
+    const schoolEvent = result.schoolEvent;
+    if (schoolEvent.subject_id !== null
+      && !app.locals.database.prepare('SELECT id FROM subjects WHERE id = ?').get(schoolEvent.subject_id)) {
+      return sendSchoolPage(response, {
+        editingEvent,
+        eventFormValues: request.body,
+        eventFormError: 'Choose a saved subject or leave the subject blank.'
+      }, 400);
+    }
+
+    const updateResult = app.locals.database
+      .prepare(`
+        UPDATE school_events
+        SET subject_id = ?, title = ?, type = ?, date = ?, start_time = ?, end_time = ?, due_time = ?
+        WHERE id = ?
+      `)
+      .run(
+        schoolEvent.subject_id,
+        schoolEvent.title,
+        schoolEvent.type,
+        schoolEvent.date,
+        schoolEvent.start_time,
+        schoolEvent.end_time,
+        schoolEvent.due_time,
+        eventId
+      );
+    if (updateResult.changes === 0) {
+      return sendSchoolPage(response, { eventFormError: 'That school event could not be found.' }, 404);
+    }
+
+    return response.redirect(303, '/school?eventSuccess=updated');
+  } catch (error) {
+    console.error('Failed to update school event:', error);
+    return sendSchoolPage(response, {
+      editingEvent,
+      eventFormValues: result.schoolEvent,
+      eventFormError: 'The school event could not be updated. Please try again.'
+    }, 500);
+  }
+});
+
+app.post('/school/events/:id/delete', (request, response) => {
+  const eventId = parseId(request.params.id);
+  if (!eventId) {
+    return sendSchoolPage(response, { eventFormError: 'That school event could not be found.' }, 404);
+  }
+
+  try {
+    const deleteResult = app.locals.database
+      .prepare('DELETE FROM school_events WHERE id = ?')
+      .run(eventId);
+    if (deleteResult.changes === 0) {
+      return sendSchoolPage(response, { eventFormError: 'That school event could not be found.' }, 404);
+    }
+
+    return response.redirect(303, '/school?eventSuccess=deleted');
+  } catch (error) {
+    console.error('Failed to delete school event:', error);
+    return sendSchoolPage(response, {
+      eventFormError: 'The school event could not be deleted. Please try again.'
+    }, 500);
+  }
 });
 
 app.post('/school/subjects', (request, response) => {
@@ -756,21 +1382,333 @@ app.post('/school/subjects/:id/delete', (request, response) => {
 
 app.get('/study-planner', (request, response) => {
   const queryDate = request.query.date;
+  const studySuccessMessage = studySuccessMessages[request.query.studySuccess];
   if (queryDate === undefined) {
     return sendStudyPlannerPage(response, getLocalDateString(), {
-      selectionSuccessMessage: selectionSuccessMessages[request.query.success]
+      selectionSuccessMessage: selectionSuccessMessages[request.query.success],
+      studySuccessMessage
     });
   }
 
   if (typeof queryDate !== 'string' || !isValidDate(queryDate)) {
     return sendStudyPlannerPage(response, getLocalDateString(), {
-      selectionError: 'Choose a valid date in YYYY-MM-DD format.'
+      selectionError: 'Choose a valid date in YYYY-MM-DD format.',
+      studySuccessMessage
     }, 400);
   }
 
   return sendStudyPlannerPage(response, queryDate, {
-    selectionSuccessMessage: selectionSuccessMessages[request.query.success]
+    selectionSuccessMessage: selectionSuccessMessages[request.query.success],
+    studySuccessMessage
   });
+});
+
+app.post('/study-planner/limits', (request, response) => {
+  const result = validateDailyStudyLimit(request.body);
+  const submittedDate = typeof request.body.study_date === 'string' && isValidDate(request.body.study_date)
+    ? request.body.study_date
+    : getLocalDateString();
+  if (result.error) {
+    return sendStudyPlannerPage(response, submittedDate, {
+      dailyLimitValues: request.body,
+      dailyLimitError: result.error
+    }, 400);
+  }
+
+  const { studyDate, maxMinutes } = result.dailyLimit;
+  try {
+    const activeMinutes = app.locals.database
+      .prepare(`
+        SELECT COALESCE(SUM(duration_minutes), 0) AS total_minutes
+        FROM study_sessions
+        WHERE study_date = ? AND status IN ('Planned', 'Completed')
+      `)
+      .get(studyDate).total_minutes;
+    if (activeMinutes > maxMinutes) {
+      return sendStudyPlannerPage(response, studyDate, {
+        dailyLimitValues: request.body,
+        dailyLimitError: `The limit cannot be lower than the ${activeMinutes} active study minutes already planned for this date.`
+      }, 400);
+    }
+
+    app.locals.database
+      .prepare(`
+        INSERT INTO daily_study_limits (study_date, max_minutes)
+        VALUES (?, ?)
+        ON CONFLICT(study_date) DO UPDATE SET max_minutes = excluded.max_minutes
+      `)
+      .run(studyDate, maxMinutes);
+    return response.redirect(303, `/study-planner?date=${encodeURIComponent(studyDate)}&studySuccess=limitSaved`);
+  } catch (error) {
+    console.error('Failed to save daily study limit:', error);
+    return sendStudyPlannerPage(response, studyDate, {
+      dailyLimitValues: request.body,
+      dailyLimitError: 'The daily study limit could not be saved. Please try again.'
+    }, 500);
+  }
+});
+
+app.post('/study-planner/sessions', (request, response) => {
+  const result = validateStudySession(request.body);
+  const submittedDate = typeof request.body.study_date === 'string' && isValidDate(request.body.study_date)
+    ? request.body.study_date
+    : getLocalDateString();
+  if (result.error) {
+    return sendStudyPlannerPage(response, submittedDate, {
+      sessionFormValues: request.body,
+      sessionFormError: result.error
+    }, 400);
+  }
+
+  const session = result.studySession;
+  try {
+    const saveResult = app.locals.database.transaction(() => {
+      const subject = app.locals.database
+        .prepare('SELECT id FROM subjects WHERE id = ?')
+        .get(session.subjectId);
+      if (!subject) {
+        return { error: 'Choose a saved subject for the study session.' };
+      }
+
+      const dailyLimit = app.locals.database
+        .prepare('SELECT max_minutes FROM daily_study_limits WHERE study_date = ?')
+        .get(session.studyDate);
+      if (!dailyLimit) {
+        return { error: 'Save a daily study limit before adding sessions for this date.' };
+      }
+
+      const activeMinutes = app.locals.database
+        .prepare(`
+          SELECT COALESCE(SUM(duration_minutes), 0) AS total_minutes
+          FROM study_sessions
+          WHERE study_date = ? AND status IN ('Planned', 'Completed')
+        `)
+        .get(session.studyDate).total_minutes;
+      if (activeMinutes + session.durationMinutes > dailyLimit.max_minutes) {
+        return {
+          error: `This session would exceed the daily limit. Only ${Math.max(0, dailyLimit.max_minutes - activeMinutes)} minutes remain.`
+        };
+      }
+
+      app.locals.database
+        .prepare(`
+          INSERT INTO study_sessions (subject_id, study_date, duration_minutes, start_time, status)
+          VALUES (?, ?, ?, ?, 'Planned')
+        `)
+        .run(session.subjectId, session.studyDate, session.durationMinutes, session.startTime);
+      return { error: null };
+    })();
+
+    if (saveResult.error) {
+      return sendStudyPlannerPage(response, session.studyDate, {
+        sessionFormValues: request.body,
+        sessionFormError: saveResult.error
+      }, 400);
+    }
+
+    return response.redirect(303, `/study-planner?date=${encodeURIComponent(session.studyDate)}&studySuccess=sessionAdded`);
+  } catch (error) {
+    console.error('Failed to save study session:', error);
+    return sendStudyPlannerPage(response, session.studyDate, {
+      sessionFormValues: request.body,
+      sessionFormError: 'The study session could not be saved. Please try again.'
+    }, 500);
+  }
+});
+
+app.get('/study-planner/sessions/:id/edit', (request, response) => {
+  const sessionId = parseId(request.params.id);
+  if (!sessionId) {
+    return sendStudyPlannerPage(response, getLocalDateString(), {
+      sessionError: 'That study session could not be found.'
+    }, 404);
+  }
+
+  try {
+    const editingSession = app.locals.database
+      .prepare(`
+        SELECT study_sessions.id, study_sessions.subject_id, study_sessions.study_date,
+          study_sessions.duration_minutes, study_sessions.start_time, study_sessions.status,
+          subjects.name AS subject_name
+        FROM study_sessions
+        JOIN subjects ON study_sessions.subject_id = subjects.id
+        WHERE study_sessions.id = ?
+      `)
+      .get(sessionId);
+    if (!editingSession) {
+      return sendStudyPlannerPage(response, getLocalDateString(), {
+        sessionError: 'That study session could not be found.'
+      }, 404);
+    }
+    if (editingSession.status !== 'Planned') {
+      return sendStudyPlannerPage(response, editingSession.study_date, {
+        sessionError: 'Only Planned study sessions can be edited.'
+      }, 400);
+    }
+
+    return sendStudyPlannerPage(response, editingSession.study_date, { editingSession });
+  } catch (error) {
+    console.error('Failed to load study session for editing:', error);
+    return sendStudyPlannerPage(response, getLocalDateString(), {
+      sessionError: 'The study session could not be loaded for editing. Please try again.'
+    }, 500);
+  }
+});
+
+app.post('/study-planner/sessions/:id/edit', (request, response) => {
+  const sessionId = parseId(request.params.id);
+  const fallbackDate = typeof request.body.study_date === 'string' && isValidDate(request.body.study_date)
+    ? request.body.study_date
+    : getLocalDateString();
+  if (!sessionId) {
+    return sendStudyPlannerPage(response, fallbackDate, {
+      sessionFormValues: request.body,
+      sessionFormError: 'That study session could not be found.'
+    }, 404);
+  }
+
+  let editingSession;
+  try {
+    editingSession = app.locals.database
+      .prepare(`
+        SELECT study_sessions.id, study_sessions.subject_id, study_sessions.study_date,
+          study_sessions.duration_minutes, study_sessions.start_time, study_sessions.status,
+          subjects.name AS subject_name
+        FROM study_sessions
+        JOIN subjects ON study_sessions.subject_id = subjects.id
+        WHERE study_sessions.id = ?
+      `)
+      .get(sessionId);
+  } catch (error) {
+    console.error('Failed to find study session for editing:', error);
+    return sendStudyPlannerPage(response, fallbackDate, {
+      sessionFormValues: request.body,
+      sessionFormError: 'The study session could not be loaded for editing. Please try again.'
+    }, 500);
+  }
+
+  if (!editingSession) {
+    return sendStudyPlannerPage(response, fallbackDate, {
+      sessionFormValues: request.body,
+      sessionFormError: 'That study session could not be found.'
+    }, 404);
+  }
+  if (editingSession.status !== 'Planned') {
+    return sendStudyPlannerPage(response, editingSession.study_date, {
+      sessionError: 'Only Planned study sessions can be edited.'
+    }, 400);
+  }
+
+  const result = validateStudySession(request.body);
+  if (result.error) {
+    return sendStudyPlannerPage(response, editingSession.study_date, {
+      editingSession,
+      sessionFormValues: request.body,
+      sessionFormError: result.error
+    }, 400);
+  }
+  if (result.studySession.studyDate !== editingSession.study_date
+    || result.studySession.subjectId !== editingSession.subject_id) {
+    return sendStudyPlannerPage(response, editingSession.study_date, {
+      editingSession,
+      sessionFormValues: request.body,
+      sessionFormError: 'A planned session cannot be moved to another date or subject while editing.'
+    }, 400);
+  }
+
+  try {
+    const updateResult = app.locals.database.transaction(() => {
+      const dailyLimit = app.locals.database
+        .prepare('SELECT max_minutes FROM daily_study_limits WHERE study_date = ?')
+        .get(editingSession.study_date);
+      if (!dailyLimit) {
+        return { error: 'A daily study limit is required for this session.' };
+      }
+
+      const activeMinutes = app.locals.database
+        .prepare(`
+          SELECT COALESCE(SUM(duration_minutes), 0) AS total_minutes
+          FROM study_sessions
+          WHERE study_date = ? AND status IN ('Planned', 'Completed') AND id != ?
+        `)
+        .get(editingSession.study_date, sessionId).total_minutes;
+      if (activeMinutes + result.studySession.durationMinutes > dailyLimit.max_minutes) {
+        return {
+          error: `This change would exceed the daily limit. Only ${Math.max(0, dailyLimit.max_minutes - activeMinutes)} minutes are available for this session.`
+        };
+      }
+
+      const update = app.locals.database
+        .prepare(`
+          UPDATE study_sessions
+          SET duration_minutes = ?, start_time = ?
+          WHERE id = ? AND status = 'Planned'
+        `)
+        .run(result.studySession.durationMinutes, result.studySession.startTime, sessionId);
+      if (update.changes === 0) {
+        return { error: 'That Planned study session could not be found.' };
+      }
+      return { error: null };
+    })();
+
+    if (updateResult.error) {
+      return sendStudyPlannerPage(response, editingSession.study_date, {
+        editingSession,
+        sessionFormValues: request.body,
+        sessionFormError: updateResult.error
+      }, 400);
+    }
+
+    return response.redirect(303, `/study-planner?date=${encodeURIComponent(editingSession.study_date)}&studySuccess=sessionUpdated`);
+  } catch (error) {
+    console.error('Failed to update study session:', error);
+    return sendStudyPlannerPage(response, editingSession.study_date, {
+      editingSession,
+      sessionFormValues: request.body,
+      sessionFormError: 'The study session could not be updated. Please try again.'
+    }, 500);
+  }
+});
+
+app.post('/study-planner/sessions/:id/delete', (request, response) => {
+  const sessionId = parseId(request.params.id);
+  if (!sessionId) {
+    return sendStudyPlannerPage(response, getLocalDateString(), {
+      sessionError: 'That study session could not be found.'
+    }, 404);
+  }
+
+  try {
+    const session = app.locals.database
+      .prepare('SELECT study_date, status FROM study_sessions WHERE id = ?')
+      .get(sessionId);
+    if (!session) {
+      return sendStudyPlannerPage(response, getLocalDateString(), {
+        sessionError: 'That study session could not be found.'
+      }, 404);
+    }
+    if (session.status !== 'Planned') {
+      return sendStudyPlannerPage(response, session.study_date, {
+        sessionError: 'Only Planned study sessions can be deleted.'
+      }, 400);
+    }
+
+    const deleteResult = app.locals.database
+      .prepare("DELETE FROM study_sessions WHERE id = ? AND status = 'Planned'")
+      .run(sessionId);
+    if (deleteResult.changes === 0) {
+      return sendStudyPlannerPage(response, session.study_date, {
+        sessionError: 'That Planned study session could not be found.'
+      }, 404);
+    }
+
+    return response.redirect(303, `/study-planner?date=${encodeURIComponent(session.study_date)}&studySuccess=sessionDeleted`);
+  } catch (error) {
+    console.error('Failed to delete study session:', error);
+    return sendStudyPlannerPage(response, getLocalDateString(), {
+      sessionError: 'The study session could not be deleted. Please try again.'
+    }, 500);
+  }
 });
 
 app.post('/study-planner/selections', (request, response) => {
