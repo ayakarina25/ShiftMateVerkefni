@@ -62,7 +62,10 @@ const studySuccessMessages = {
   limitSaved: 'Daily study limit saved successfully.',
   sessionAdded: 'Study session saved successfully.',
   sessionUpdated: 'Study session updated successfully.',
-  sessionDeleted: 'Study session deleted successfully.'
+  sessionDeleted: 'Study session deleted successfully.',
+  sessionCompleted: 'Study session marked as completed.',
+  sessionSkipped: 'Study session marked as skipped.',
+  sessionRescheduled: 'Study session rescheduled successfully.'
 };
 
 const eventSuccessMessages = {
@@ -604,16 +607,21 @@ function renderStudySessionForm(editingSession, formValues, subjects, errorMessa
 
   return `
         <section class="study-section" aria-labelledby="study-session-form-title">
-          <h2 id="study-session-form-title">${isEditing ? 'Edit planned study session' : 'Add a study session'}</h2>
+          <h2 id="study-session-form-title">${isEditing ? 'Edit or reschedule study session' : 'Add a study session'}</h2>
           ${errorMessage ? `<p class="notice notice-error" role="alert">${escapeHtml(errorMessage)}</p>` : ''}
           ${isEditing
-            ? `<p class="section-description">${escapeHtml(editingSession.subject_name)} on ${escapeHtml(editingSession.study_date)}</p>`
+            ? `<p class="section-description">${escapeHtml(editingSession.subject_name)} - current date: ${escapeHtml(editingSession.study_date)}</p>`
             : ''}
           ${subjects.length === 0
             ? '<p class="empty-state">Add subjects on the <a href="/school">School page</a> before creating study sessions.</p>'
             : `
           <form class="study-form" method="post" action="${action}">
-              <input type="hidden" name="study_date" value="${escapeHtml(sessionDate)}">
+            ${isEditing
+              ? `<label>
+                  Study date
+                  <input name="study_date" type="date" required value="${escapeHtml(sessionDate)}">
+                </label>`
+              : `<input type="hidden" name="study_date" value="${escapeHtml(sessionDate)}">`}
             ${isEditing
               ? `<input type="hidden" name="subject_id" value="${escapeHtml(values.subject_id || '')}">`
               : `<label>
@@ -652,14 +660,26 @@ function renderStudySessionList(sessions) {
               <p><strong>Start time:</strong> ${session.start_time ? escapeHtml(session.start_time) : 'Not set'}</p>
               <p><strong>Status:</strong> ${escapeHtml(session.status)}</p>
             </div>
-            ${session.status === 'Planned'
-              ? `<div class="study-session-actions">
-                  <a class="button button-secondary" href="/study-planner/sessions/${session.id}/edit">Edit</a>
-                  <form method="post" action="/study-planner/sessions/${session.id}/delete" onsubmit="return confirm('Delete this planned study session?');">
-                    <button class="button button-danger" type="submit">Delete</button>
+            <div class="study-session-actions">
+              ${session.status === 'Planned'
+                ? `<form method="post" action="/study-planner/sessions/${session.id}/status">
+                    <input type="hidden" name="status" value="Completed">
+                    <button class="button button-primary" type="submit">Mark completed</button>
                   </form>
-                </div>`
-              : ''}
+                  <form method="post" action="/study-planner/sessions/${session.id}/status">
+                    <input type="hidden" name="status" value="Skipped">
+                    <button class="button button-secondary" type="submit">Mark skipped</button>
+                  </form>`
+                : ''}
+              ${session.status === 'Planned' || session.status === 'Skipped'
+                ? `<a class="button button-secondary" href="/study-planner/sessions/${session.id}/edit">${session.status === 'Skipped' ? 'Reschedule' : 'Edit / reschedule'}</a>`
+                : ''}
+              ${session.status === 'Planned'
+                ? `<form method="post" action="/study-planner/sessions/${session.id}/delete" onsubmit="return confirm('Delete this planned study session?');">
+                    <button class="button button-danger" type="submit">Delete</button>
+                  </form>`
+                : ''}
+            </div>
           </li>`).join('');
 
   return `<ul class="study-session-list">${items}</ul>`;
@@ -1540,9 +1560,9 @@ app.get('/study-planner/sessions/:id/edit', (request, response) => {
         sessionError: 'That study session could not be found.'
       }, 404);
     }
-    if (editingSession.status !== 'Planned') {
+    if (!['Planned', 'Skipped'].includes(editingSession.status)) {
       return sendStudyPlannerPage(response, editingSession.study_date, {
-        sessionError: 'Only Planned study sessions can be edited.'
+        sessionError: 'Only Planned or Skipped study sessions can be edited or rescheduled.'
       }, 400);
     }
 
@@ -1551,6 +1571,60 @@ app.get('/study-planner/sessions/:id/edit', (request, response) => {
     console.error('Failed to load study session for editing:', error);
     return sendStudyPlannerPage(response, getLocalDateString(), {
       sessionError: 'The study session could not be loaded for editing. Please try again.'
+    }, 500);
+  }
+});
+
+app.post('/study-planner/sessions/:id/status', (request, response) => {
+  const sessionId = parseId(request.params.id);
+  const newStatus = request.body && request.body.status;
+  if (!sessionId || !['Completed', 'Skipped'].includes(newStatus)) {
+    return sendStudyPlannerPage(response, getLocalDateString(), {
+      sessionError: 'Choose a valid status for a saved Planned study session.'
+    }, 400);
+  }
+
+  try {
+    const changeResult = app.locals.database.transaction(() => {
+      const session = app.locals.database
+        .prepare('SELECT study_date, status FROM study_sessions WHERE id = ?')
+        .get(sessionId);
+      if (!session) {
+        return { error: 'That study session could not be found.', status: 404 };
+      }
+      if (session.status !== 'Planned') {
+        return {
+          error: 'Only Planned study sessions can be marked Completed or Skipped.',
+          status: 400,
+          studyDate: session.study_date
+        };
+      }
+
+      const updateResult = app.locals.database
+        .prepare("UPDATE study_sessions SET status = ? WHERE id = ? AND status = 'Planned'")
+        .run(newStatus, sessionId);
+      if (updateResult.changes === 0) {
+        return {
+          error: 'That Planned study session could not be updated.',
+          status: 400,
+          studyDate: session.study_date
+        };
+      }
+
+      return { studyDate: session.study_date };
+    })();
+
+    if (changeResult.error) {
+      return sendStudyPlannerPage(response, changeResult.studyDate || getLocalDateString(), {
+        sessionError: changeResult.error
+      }, changeResult.status);
+    }
+    const successKey = newStatus === 'Completed' ? 'sessionCompleted' : 'sessionSkipped';
+    return response.redirect(303, `/study-planner?date=${encodeURIComponent(changeResult.studyDate)}&studySuccess=${successKey}`);
+  } catch (error) {
+    console.error('Failed to update study session status:', error);
+    return sendStudyPlannerPage(response, getLocalDateString(), {
+      sessionError: 'The study session status could not be updated. Please try again.'
     }, 500);
   }
 });
@@ -1593,36 +1667,54 @@ app.post('/study-planner/sessions/:id/edit', (request, response) => {
       sessionFormError: 'That study session could not be found.'
     }, 404);
   }
-  if (editingSession.status !== 'Planned') {
+  if (!['Planned', 'Skipped'].includes(editingSession.status)) {
     return sendStudyPlannerPage(response, editingSession.study_date, {
-      sessionError: 'Only Planned study sessions can be edited.'
+      sessionError: 'Only Planned or Skipped study sessions can be edited or rescheduled.'
     }, 400);
   }
 
   const result = validateStudySession(request.body);
   if (result.error) {
-    return sendStudyPlannerPage(response, editingSession.study_date, {
+    return sendStudyPlannerPage(response, fallbackDate, {
       editingSession,
       sessionFormValues: request.body,
       sessionFormError: result.error
     }, 400);
   }
-  if (result.studySession.studyDate !== editingSession.study_date
-    || result.studySession.subjectId !== editingSession.subject_id) {
-    return sendStudyPlannerPage(response, editingSession.study_date, {
+  if (result.studySession.subjectId !== editingSession.subject_id) {
+    return sendStudyPlannerPage(response, result.studySession.studyDate, {
       editingSession,
       sessionFormValues: request.body,
-      sessionFormError: 'A planned session cannot be moved to another date or subject while editing.'
+      sessionFormError: 'A study session cannot be changed to another subject.'
     }, 400);
   }
 
   try {
     const updateResult = app.locals.database.transaction(() => {
+      const currentSession = app.locals.database
+        .prepare('SELECT subject_id, study_date, status FROM study_sessions WHERE id = ?')
+        .get(sessionId);
+      if (!currentSession) {
+        return { error: 'That study session could not be found.', status: 404 };
+      }
+      if (!['Planned', 'Skipped'].includes(currentSession.status)) {
+        return {
+          error: 'Only Planned or Skipped study sessions can be edited or rescheduled.',
+          status: 400
+        };
+      }
+      if (currentSession.subject_id !== result.studySession.subjectId) {
+        return { error: 'A study session cannot be changed to another subject.', status: 400 };
+      }
+
       const dailyLimit = app.locals.database
         .prepare('SELECT max_minutes FROM daily_study_limits WHERE study_date = ?')
-        .get(editingSession.study_date);
+        .get(result.studySession.studyDate);
       if (!dailyLimit) {
-        return { error: 'A daily study limit is required for this session.' };
+        return {
+          error: 'Save a daily study limit for the destination date before rescheduling.',
+          status: 400
+        };
       }
 
       const activeMinutes = app.locals.database
@@ -1631,38 +1723,50 @@ app.post('/study-planner/sessions/:id/edit', (request, response) => {
           FROM study_sessions
           WHERE study_date = ? AND status IN ('Planned', 'Completed') AND id != ?
         `)
-        .get(editingSession.study_date, sessionId).total_minutes;
+        .get(result.studySession.studyDate, sessionId).total_minutes;
       if (activeMinutes + result.studySession.durationMinutes > dailyLimit.max_minutes) {
         return {
-          error: `This change would exceed the daily limit. Only ${Math.max(0, dailyLimit.max_minutes - activeMinutes)} minutes are available for this session.`
+          error: `This reschedule would exceed the destination day's limit. Only ${Math.max(0, dailyLimit.max_minutes - activeMinutes)} minutes remain.`,
+          status: 400
         };
       }
 
       const update = app.locals.database
         .prepare(`
           UPDATE study_sessions
-          SET duration_minutes = ?, start_time = ?
-          WHERE id = ? AND status = 'Planned'
+          SET study_date = ?, duration_minutes = ?, start_time = ?, status = 'Planned'
+          WHERE id = ? AND status IN ('Planned', 'Skipped')
         `)
-        .run(result.studySession.durationMinutes, result.studySession.startTime, sessionId);
+        .run(
+          result.studySession.studyDate,
+          result.studySession.durationMinutes,
+          result.studySession.startTime,
+          sessionId
+        );
       if (update.changes === 0) {
-        return { error: 'That Planned study session could not be found.' };
+        return { error: 'That Planned or Skipped study session could not be updated.', status: 400 };
       }
-      return { error: null };
+      return {
+        previousDate: currentSession.study_date,
+        previousStatus: currentSession.status
+      };
     })();
 
     if (updateResult.error) {
-      return sendStudyPlannerPage(response, editingSession.study_date, {
+      return sendStudyPlannerPage(response, result.studySession.studyDate, {
         editingSession,
         sessionFormValues: request.body,
         sessionFormError: updateResult.error
-      }, 400);
+      }, updateResult.status);
     }
 
-    return response.redirect(303, `/study-planner?date=${encodeURIComponent(editingSession.study_date)}&studySuccess=sessionUpdated`);
+    const wasRescheduled = updateResult.previousDate !== result.studySession.studyDate
+      || updateResult.previousStatus === 'Skipped';
+    const successKey = wasRescheduled ? 'sessionRescheduled' : 'sessionUpdated';
+    return response.redirect(303, `/study-planner?date=${encodeURIComponent(result.studySession.studyDate)}&studySuccess=${successKey}`);
   } catch (error) {
     console.error('Failed to update study session:', error);
-    return sendStudyPlannerPage(response, editingSession.study_date, {
+    return sendStudyPlannerPage(response, result.studySession.studyDate, {
       editingSession,
       sessionFormValues: request.body,
       sessionFormError: 'The study session could not be updated. Please try again.'

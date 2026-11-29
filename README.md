@@ -43,7 +43,9 @@ The School page also lets you manage classes, exams, and assignments. Classes re
 
 Open `/study-planner` to choose a date, save its maximum study duration in minutes, and review that day's saved subject selections and study sessions. Daily subject selections remain separate from sessions: selecting a subject does not create a session.
 
-To add a session, choose a saved subject, enter a positive duration in 15-minute increments, and optionally enter a start time. New sessions are saved as Planned. Planned and Completed sessions together cannot exceed the daily limit; Skipped sessions do not count. A limit of zero prevents sessions from being added. You can edit or delete Planned sessions, but completing, skipping, and rescheduling sessions are not available yet.
+To add a session, choose a saved subject, enter a positive duration in 15-minute increments, and optionally enter a start time. New sessions are saved as Planned. You can mark a Planned session Completed or Skipped; Completed sessions stay saved and count toward the daily limit, while Skipped sessions do not.
+
+You can edit or delete Planned sessions, and reschedule Planned or Skipped sessions by choosing a new date and optional start time. The destination date must have a saved daily limit with enough time remaining. A rescheduled session becomes Planned. If a start time is entered, the session must finish on the same date. A limit of zero prevents active sessions from being added or rescheduled to that date.
 
 ## Check the database
 
