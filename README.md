@@ -47,6 +47,8 @@ To add a session, choose a saved subject, enter a positive duration in 15-minute
 
 You can edit or delete Planned sessions, and reschedule Planned or Skipped sessions by choosing a new date and optional start time. The destination date must have a saved daily limit with enough time remaining. A rescheduled session becomes Planned. If a start time is entered, the session must finish on the same date. A limit of zero prevents active sessions from being added or rescheduled to that date.
 
+Use **Get recommendations** to divide the remaining study time among the subjects saved for that date. Recommendations use each subject's difficulty and nearest upcoming exam: Easy, Medium, and Difficult have weights of 1, 2, and 3, with exam bonuses of 2 within 7 days and 1 within 8–14 days. Exams more than 14 days away add no bonus. The result uses 15-minute blocks and gives every selected subject at least one block when enough time is available. You can edit the suggested minutes, uncheck subjects, and save only the sessions you accept. Recommendations are not saved until you choose **Save accepted sessions**; use **Ignore recommendations** to discard them.
+
 ## Check the database
 
 Run the database verification script to check the tables, relationships, and saving and retrieving records:

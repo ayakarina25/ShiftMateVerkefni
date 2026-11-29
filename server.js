@@ -65,7 +65,8 @@ const studySuccessMessages = {
   sessionDeleted: 'Study session deleted successfully.',
   sessionCompleted: 'Study session marked as completed.',
   sessionSkipped: 'Study session marked as skipped.',
-  sessionRescheduled: 'Study session rescheduled successfully.'
+  sessionRescheduled: 'Study session rescheduled successfully.',
+  recommendationsSaved: 'Accepted study recommendations saved as Planned sessions.'
 };
 
 const eventSuccessMessages = {
@@ -254,6 +255,105 @@ function validateStudySession(formValues = {}) {
       durationMinutes,
       startTime: startTime || null
     }
+  };
+}
+
+function getDaysBetweenDates(startDate, endDate) {
+  const start = Date.parse(`${startDate}T00:00:00.000Z`);
+  const end = Date.parse(`${endDate}T00:00:00.000Z`);
+  return Math.round((end - start) / (24 * 60 * 60 * 1000));
+}
+
+function compareRecommendationTieBreakers(first, second) {
+  if (first.nearestExamDate !== second.nearestExamDate) {
+    if (!first.nearestExamDate) {
+      return 1;
+    }
+    if (!second.nearestExamDate) {
+      return -1;
+    }
+    return first.nearestExamDate.localeCompare(second.nearestExamDate);
+  }
+
+  const difficultyOrder = { Easy: 1, Medium: 2, Difficult: 3 };
+  const difficultyDifference = difficultyOrder[second.difficulty] - difficultyOrder[first.difficulty];
+  if (difficultyDifference !== 0) {
+    return difficultyDifference;
+  }
+
+  const nameDifference = first.name.localeCompare(second.name, undefined, { sensitivity: 'base' });
+  return nameDifference || first.id - second.id;
+}
+
+function calculateStudyRecommendations(subjects, examEvents, studyDate, availableMinutes) {
+  if (subjects.length === 0) {
+    return { error: 'Choose and save at least one subject for this date before requesting recommendations.' };
+  }
+
+  const availableBlocks = Math.floor(availableMinutes / 15);
+  if (availableBlocks < subjects.length) {
+    return {
+      error: 'There is not enough study time to give each selected subject one 15-minute block. Choose fewer subjects or increase the daily limit.'
+    };
+  }
+
+  const nearestExamDates = new Map();
+  for (const exam of examEvents) {
+    const daysUntilExam = getDaysBetweenDates(studyDate, exam.date);
+    if (daysUntilExam < 0) {
+      continue;
+    }
+
+    const currentDate = nearestExamDates.get(exam.subject_id);
+    if (!currentDate || exam.date < currentDate) {
+      nearestExamDates.set(exam.subject_id, exam.date);
+    }
+  }
+
+  const difficultyWeights = { Easy: 1, Medium: 2, Difficult: 3 };
+  const recommendations = subjects.map((subject) => {
+    const nearestExamDate = nearestExamDates.get(subject.id) || null;
+    const daysUntilExam = nearestExamDate
+      ? getDaysBetweenDates(studyDate, nearestExamDate)
+      : null;
+    const examBonus = daysUntilExam === null ? 0 : daysUntilExam <= 7 ? 2 : daysUntilExam <= 14 ? 1 : 0;
+
+    return {
+      id: subject.id,
+      name: subject.name,
+      difficulty: subject.difficulty,
+      nearestExamDate,
+      examBonus,
+      weight: difficultyWeights[subject.difficulty] + examBonus,
+      extraBlocks: 0,
+      fractionalRemainder: 0
+    };
+  });
+  const distributableBlocks = availableBlocks - recommendations.length;
+  const totalWeight = recommendations.reduce((sum, recommendation) => sum + recommendation.weight, 0);
+
+  for (const recommendation of recommendations) {
+    const proportionalShare = distributableBlocks * recommendation.weight / totalWeight;
+    recommendation.extraBlocks = Math.floor(proportionalShare);
+    recommendation.fractionalRemainder = proportionalShare - recommendation.extraBlocks;
+  }
+
+  const remainingBlocks = distributableBlocks
+    - recommendations.reduce((sum, recommendation) => sum + recommendation.extraBlocks, 0);
+  const remainderOrder = [...recommendations].sort((first, second) => {
+    const remainderDifference = second.fractionalRemainder - first.fractionalRemainder;
+    return remainderDifference || compareRecommendationTieBreakers(first, second);
+  });
+  for (let index = 0; index < remainingBlocks; index += 1) {
+    remainderOrder[index].extraBlocks += 1;
+  }
+
+  return {
+    recommendations: recommendations.map(({ fractionalRemainder, extraBlocks, ...recommendation }) => ({
+      ...recommendation,
+      durationMinutes: (extraBlocks + 1) * 15
+    })),
+    availableMinutes
   };
 }
 
@@ -685,6 +785,63 @@ function renderStudySessionList(sessions) {
   return `<ul class="study-session-list">${items}</ul>`;
 }
 
+function renderStudyRecommendations(options, studyDate) {
+  const recommendations = options.recommendations || [];
+  const generateForm = `
+          <form class="recommendation-generate-form" method="post" action="/study-planner/recommendations">
+            <input type="hidden" name="study_date" value="${escapeHtml(studyDate)}">
+            <button class="button button-primary" type="submit">Get recommendations</button>
+          </form>`;
+
+  if (recommendations.length === 0) {
+    return `
+        <section class="study-section" aria-labelledby="recommendations-title">
+          <h2 id="recommendations-title">Study recommendations</h2>
+          <p class="section-description">Get a suggested study-time split for the subjects saved for this date. Recommendations are not saved as sessions until you choose to save them.</p>
+          ${options.recommendationError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.recommendationError)}</p>` : ''}
+          ${generateForm}
+        </section>`;
+  }
+
+  const acceptedIds = new Set((options.acceptedRecommendationIds || recommendations.map((item) => item.id)).map(String));
+  const durationValues = options.recommendationDurations || {};
+  const recommendationRows = recommendations.map((recommendation) => {
+    const duration = durationValues[recommendation.id] === undefined
+      ? recommendation.durationMinutes
+      : durationValues[recommendation.id];
+    return `
+                <li class="recommendation-item">
+                  <label class="recommendation-accept">
+                    <input type="checkbox" name="accepted_subject_ids" value="${recommendation.id}"${acceptedIds.has(String(recommendation.id)) ? ' checked' : ''}>
+                    <span><strong>${escapeHtml(recommendation.name)}</strong> <span class="difficulty-hint">(${escapeHtml(recommendation.difficulty)})</span></span>
+                  </label>
+                  <label>
+                    Minutes
+                    <input name="duration_${recommendation.id}" type="number" value="${escapeHtml(duration)}">
+                  </label>
+                  <p class="recommendation-exam">${recommendation.nearestExamDate
+                    ? `Next exam: ${escapeHtml(recommendation.nearestExamDate)}`
+                    : 'No upcoming exam for this subject'}</p>
+                </li>`;
+  }).join('');
+
+  return `
+        <section class="study-section" aria-labelledby="recommendations-title">
+          <h2 id="recommendations-title">Study recommendations</h2>
+          ${options.recommendationError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.recommendationError)}</p>` : ''}
+          <p class="section-description">Available time: ${escapeHtml(options.recommendationAvailableMinutes)} minutes. Edit the minutes or uncheck subjects you do not want to save. No session is created until you submit the save form.</p>
+          ${generateForm}
+          <form class="recommendation-save-form" method="post" action="/study-planner/recommendations/save">
+            <input type="hidden" name="study_date" value="${escapeHtml(studyDate)}">
+            <ul class="recommendation-list">${recommendationRows}</ul>
+            <div class="form-actions">
+              <button class="button button-primary" type="submit">Save accepted sessions</button>
+              <a class="button button-secondary" href="/study-planner?date=${encodeURIComponent(studyDate)}">Ignore recommendations</a>
+            </div>
+          </form>
+        </section>`;
+}
+
 function renderStudySelection(options) {
   const subjects = options.subjects || [];
   const studyDate = options.studyDate || getLocalDateString();
@@ -747,6 +904,7 @@ function renderStudySelection(options) {
             ? '<p class="empty-state">Study sessions could not be loaded. Please try again.</p>'
             : renderStudySessionList(options.studySessions || [])}
         </section>
+          ${renderStudyRecommendations(options, studyDate)}
         ${renderStudySessionForm(options.editingSession, options.sessionFormValues, subjects, options.sessionFormError, studyDate)}
         <section class="selection-section" aria-labelledby="selection-title">
           <h2 id="selection-title">Choose subjects for a day</h2>
@@ -941,6 +1099,56 @@ function sendStudyPlannerPage(response, studyDate, options = {}, status = 200) {
       sessionError: 'Study sessions or daily limits could not be loaded. Please try again.'
     }));
   }
+}
+
+function getStudyRecommendationData(database, studyDate) {
+  const dailyLimit = database
+    .prepare('SELECT max_minutes FROM daily_study_limits WHERE study_date = ?')
+    .get(studyDate);
+  if (!dailyLimit) {
+    return { error: 'Save a daily study limit for this date before requesting recommendations.' };
+  }
+
+  const selectedSubjects = database
+    .prepare(`
+      SELECT subjects.id, subjects.name, subjects.difficulty
+      FROM daily_subject_selections
+      JOIN subjects ON daily_subject_selections.subject_id = subjects.id
+      WHERE daily_subject_selections.study_date = ?
+      ORDER BY subjects.name COLLATE NOCASE, subjects.id
+    `)
+    .all(studyDate);
+  if (selectedSubjects.length === 0) {
+    return { error: 'Choose and save at least one subject for this date before requesting recommendations.' };
+  }
+
+  const activeMinutes = database
+    .prepare(`
+      SELECT COALESCE(SUM(duration_minutes), 0) AS total_minutes
+      FROM study_sessions
+      WHERE study_date = ? AND status IN ('Planned', 'Completed')
+    `)
+    .get(studyDate).total_minutes;
+  const availableMinutes = Math.max(0, dailyLimit.max_minutes - activeMinutes);
+  const placeholders = selectedSubjects.map(() => '?').join(', ');
+  const examEvents = database
+    .prepare(`
+      SELECT subject_id, date
+      FROM school_events
+      WHERE type = 'exam' AND date >= ? AND subject_id IN (${placeholders})
+      ORDER BY date
+    `)
+    .all(studyDate, ...selectedSubjects.map((subject) => subject.id));
+  const result = calculateStudyRecommendations(selectedSubjects, examEvents, studyDate, availableMinutes);
+  if (result.error) {
+    return result;
+  }
+
+  return {
+    recommendations: result.recommendations,
+    availableMinutes,
+    activeMinutes
+  };
 }
 
 for (const route of Object.keys(pages)) {
@@ -1421,6 +1629,152 @@ app.get('/study-planner', (request, response) => {
     selectionSuccessMessage: selectionSuccessMessages[request.query.success],
     studySuccessMessage
   });
+});
+
+app.post('/study-planner/recommendations', (request, response) => {
+  const submittedDate = request.body.study_date;
+  if (typeof submittedDate !== 'string' || !isValidDate(submittedDate)) {
+    const studyDate = getLocalDateString();
+    return sendStudyPlannerPage(response, studyDate, {
+      recommendationError: 'Choose a valid study date before requesting recommendations.'
+    }, 400);
+  }
+
+  try {
+    const result = getStudyRecommendationData(app.locals.database, submittedDate);
+    if (result.error) {
+      return sendStudyPlannerPage(response, submittedDate, {
+        recommendationError: result.error
+      }, 400);
+    }
+
+    return sendStudyPlannerPage(response, submittedDate, {
+      recommendations: result.recommendations,
+      recommendationAvailableMinutes: result.availableMinutes
+    });
+  } catch (error) {
+    console.error('Failed to generate study recommendations:', error);
+    return sendStudyPlannerPage(response, submittedDate, {
+      recommendationError: 'Study recommendations could not be generated. Please try again.'
+    }, 500);
+  }
+});
+
+app.post('/study-planner/recommendations/save', (request, response) => {
+  const submittedDate = request.body.study_date;
+  if (typeof submittedDate !== 'string' || !isValidDate(submittedDate)) {
+    const studyDate = getLocalDateString();
+    return sendStudyPlannerPage(response, studyDate, {
+      recommendationError: 'Choose a valid study date before saving recommendations.'
+    }, 400);
+  }
+
+  const rawIds = request.body.accepted_subject_ids === undefined
+    ? []
+    : Array.isArray(request.body.accepted_subject_ids)
+      ? request.body.accepted_subject_ids
+      : [request.body.accepted_subject_ids];
+  const acceptedSubjectIds = rawIds.map(parseId);
+  const durationValues = {};
+  const formValuesError = acceptedSubjectIds.some((subjectId, index) => {
+    if (!subjectId || acceptedSubjectIds.indexOf(subjectId) !== index) {
+      return true;
+    }
+    const rawDuration = request.body[`duration_${subjectId}`];
+    const duration = Number(rawDuration);
+    if (typeof rawDuration !== 'string'
+      || !Number.isSafeInteger(duration)
+      || duration < 15
+      || duration % 15 !== 0) {
+      return true;
+    }
+    durationValues[subjectId] = duration;
+    return false;
+  });
+
+  const showSaveError = (message, status) => {
+    try {
+      const currentData = getStudyRecommendationData(app.locals.database, submittedDate);
+      return sendStudyPlannerPage(response, submittedDate, {
+        recommendations: currentData.recommendations,
+        recommendationAvailableMinutes: currentData.availableMinutes,
+        recommendationError: message,
+        acceptedRecommendationIds: acceptedSubjectIds.filter(Boolean),
+        recommendationDurations: durationValues
+      }, status);
+    } catch (error) {
+      console.error('Failed to reload study recommendations after a save error:', error);
+      return sendStudyPlannerPage(response, submittedDate, {
+        recommendationError: message
+      }, status);
+    }
+  };
+
+  if (acceptedSubjectIds.length === 0) {
+    return showSaveError('Accept at least one subject, or ignore the recommendations without saving.', 400);
+  }
+  if (formValuesError) {
+    return showSaveError('Each accepted recommendation must have a positive duration in 15-minute increments.', 400);
+  }
+
+  try {
+    const saveResult = app.locals.database.transaction(() => {
+      const dailyLimit = app.locals.database
+        .prepare('SELECT max_minutes FROM daily_study_limits WHERE study_date = ?')
+        .get(submittedDate);
+      if (!dailyLimit) {
+        return { error: 'Save a daily study limit for this date before saving study sessions.' };
+      }
+
+      const selectionPlaceholders = acceptedSubjectIds.map(() => '?').join(', ');
+      const selectedSubjects = app.locals.database
+        .prepare(`
+          SELECT subjects.id
+          FROM daily_subject_selections
+          JOIN subjects ON daily_subject_selections.subject_id = subjects.id
+          WHERE daily_subject_selections.study_date = ?
+            AND subjects.id IN (${selectionPlaceholders})
+        `)
+        .all(submittedDate, ...acceptedSubjectIds);
+      if (selectedSubjects.length !== acceptedSubjectIds.length) {
+        return { error: 'Only subjects saved for this date can be added from recommendations.' };
+      }
+
+      const activeMinutes = app.locals.database
+        .prepare(`
+          SELECT COALESCE(SUM(duration_minutes), 0) AS total_minutes
+          FROM study_sessions
+          WHERE study_date = ? AND status IN ('Planned', 'Completed')
+        `)
+        .get(submittedDate).total_minutes;
+      const requestedMinutes = acceptedSubjectIds
+        .reduce((sum, subjectId) => sum + durationValues[subjectId], 0);
+      if (activeMinutes + requestedMinutes > dailyLimit.max_minutes) {
+        return {
+          error: `These sessions need ${requestedMinutes} minutes, but only ${Math.max(0, dailyLimit.max_minutes - activeMinutes)} minutes remain.`
+        };
+      }
+
+      const insertSession = app.locals.database.prepare(`
+        INSERT INTO study_sessions (subject_id, study_date, duration_minutes, start_time, status)
+        VALUES (?, ?, ?, NULL, 'Planned')
+      `);
+      for (const subjectId of acceptedSubjectIds) {
+        insertSession.run(subjectId, submittedDate, durationValues[subjectId]);
+      }
+
+      return { savedCount: acceptedSubjectIds.length };
+    })();
+
+    if (saveResult.error) {
+      return showSaveError(saveResult.error, 400);
+    }
+
+    return response.redirect(303, `/study-planner?date=${encodeURIComponent(submittedDate)}&studySuccess=recommendationsSaved`);
+  } catch (error) {
+    console.error('Failed to save accepted study recommendations:', error);
+    return showSaveError('The accepted study sessions could not be saved. Please try again.', 500);
+  }
 });
 
 app.post('/study-planner/limits', (request, response) => {
