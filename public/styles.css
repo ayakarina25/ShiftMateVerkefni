@@ -477,6 +477,151 @@ h1 {
   gap: 0.6rem;
 }
 
+.weekly-schedule {
+  margin-top: 1.5rem;
+}
+
+.schedule-title {
+  margin: 0 0 1rem;
+  color: #173a56;
+  font-size: 1.25rem;
+}
+
+.week-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.week-empty-state {
+  margin-bottom: 1rem;
+}
+
+.schedule-day-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.schedule-day {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: #fbfcfe;
+}
+
+.schedule-day-today {
+  border-color: var(--blue);
+}
+
+.schedule-day-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.schedule-day-header h2 {
+  margin: 0;
+  color: #173a56;
+  font-size: 1.05rem;
+}
+
+.today-label,
+.schedule-category {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.today-label {
+  background: #e8f2fa;
+  color: var(--blue-dark);
+  white-space: nowrap;
+}
+
+.schedule-activity-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schedule-activity article {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.schedule-activity-work article {
+  border-left-color: #3478a8;
+  background: #f0f7fc;
+}
+
+.schedule-activity-school article {
+  border-left-color: #9a6a13;
+  background: #fff9ed;
+}
+
+.schedule-activity-study article {
+  border-left-color: #4b8155;
+  background: #f1f8f2;
+}
+
+.schedule-activity-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.55rem;
+  margin-bottom: 0.35rem;
+}
+
+.schedule-activity-heading h3 {
+  margin: 0;
+  color: #173a56;
+  font-size: 0.98rem;
+}
+
+.schedule-activity-work .schedule-category {
+  background: #dcecf7;
+  color: #235a7f;
+}
+
+.schedule-activity-school .schedule-category {
+  background: #f8ebce;
+  color: #72500f;
+}
+
+.schedule-activity-study .schedule-category {
+  background: #dff0e1;
+  color: #315d39;
+}
+
+.schedule-activity article p {
+  margin: 0.25rem 0 0;
+  color: #33485c;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.schedule-day-empty {
+  padding: 0.65rem 0.75rem;
+  font-size: 0.9rem;
+}
+
 .recommendation-generate-form {
   margin-top: 1rem;
 }
@@ -736,6 +881,10 @@ h1 {
   .study-session-item {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .schedule-day-list {
+    grid-template-columns: 1fr;
   }
 
   .recommendation-item {

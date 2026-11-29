@@ -448,6 +448,42 @@ function getLocalDateString(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
+function dateFromLocalString(dateString) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  const date = new Date(0);
+  date.setFullYear(year, month - 1, day);
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
+function addDaysToLocalDate(dateString, days) {
+  const date = dateFromLocalString(dateString);
+  date.setDate(date.getDate() + days);
+  return getLocalDateString(date);
+}
+
+function getMondayDate(date) {
+  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const daysSinceMonday = (monday.getDay() + 6) % 7;
+  monday.setDate(monday.getDate() - daysSinceMonday);
+  return getLocalDateString(monday);
+}
+
+function getWeekDates(weekStart) {
+  return Array.from({ length: 7 }, (_, index) => addDaysToLocalDate(weekStart, index));
+}
+
+function formatLocalDate(dateString, options) {
+  return dateFromLocalString(dateString).toLocaleDateString(undefined, options);
+}
+
+function formatSessionEndTime(startTime, durationMinutes) {
+  const endMinutes = timeToMinutes(startTime) + durationMinutes;
+  const hours = String(Math.floor(endMinutes / 60)).padStart(2, '0');
+  const minutes = String(endMinutes % 60).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
 function renderShiftForm(editingShift, formValues, errorMessage) {
   const isEditing = Boolean(editingShift);
   const values = formValues || editingShift || {};
@@ -932,6 +968,70 @@ function renderStudySelection(options) {
         </section>`;
 }
 
+function renderScheduleActivity(activity) {
+  const extraDetails = [
+    activity.detail ? `<p>${escapeHtml(activity.detail)}</p>` : '',
+    activity.status ? `<p><strong>Status:</strong> ${escapeHtml(activity.status)}</p>` : ''
+  ].join('');
+
+  return `
+            <li class="schedule-activity schedule-activity-${activity.category}">
+              <article>
+                <div class="schedule-activity-heading">
+                  <span class="schedule-category">${escapeHtml(activity.categoryLabel)}</span>
+                  <h3>${escapeHtml(activity.title)}</h3>
+                </div>
+                <p><strong>Type:</strong> ${escapeHtml(activity.type)}</p>
+                <p><strong>Time:</strong> ${escapeHtml(activity.timeText)}</p>
+                ${extraDetails}
+              </article>
+            </li>`;
+}
+
+function renderWeeklySchedule(options) {
+  const weekDates = options.weekDates || [];
+  const activitiesByDate = options.activitiesByDate || {};
+  const weekHasActivities = weekDates.some((date) => (activitiesByDate[date] || []).length > 0);
+  const todayDate = getLocalDateString();
+  const previousWeek = addDaysToLocalDate(options.weekStart, -7);
+  const nextWeek = addDaysToLocalDate(options.weekStart, 7);
+  const todayWeek = getMondayDate(dateFromLocalString(todayDate));
+  const weekRange = weekDates.length === 7
+    ? `${formatLocalDate(weekDates[0], { month: 'long', day: 'numeric', year: 'numeric' })} – ${formatLocalDate(weekDates[6], { month: 'long', day: 'numeric', year: 'numeric' })}`
+    : '';
+  const daySections = weekDates.map((date) => {
+    const activities = activitiesByDate[date] || [];
+    const todayLabel = date === todayDate ? '<span class="today-label">Today</span>' : '';
+    const activityItems = options.scheduleAvailable === false
+      ? '<li class="empty-state schedule-day-empty">Activities could not be loaded.</li>'
+      : activities.length === 0
+        ? '<li class="empty-state schedule-day-empty">No activities scheduled for this day.</li>'
+        : activities.map(renderScheduleActivity).join('');
+
+    return `
+          <section class="schedule-day${date === todayDate ? ' schedule-day-today' : ''}" aria-labelledby="schedule-day-${date}">
+            <header class="schedule-day-header">
+              <h2 id="schedule-day-${date}">${escapeHtml(formatLocalDate(date, { weekday: 'long', month: 'long', day: 'numeric' }))}</h2>
+              ${todayLabel}
+            </header>
+            <ul class="schedule-activity-list">${activityItems}</ul>
+          </section>`;
+  }).join('');
+
+  return `
+        <section class="weekly-schedule" aria-labelledby="schedule-title">
+          <h2 class="schedule-title" id="schedule-title">Week of ${escapeHtml(weekRange)}</h2>
+          ${options.scheduleError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.scheduleError)}</p>` : ''}
+          <nav class="week-navigation" aria-label="Weekly schedule navigation">
+            <a class="button button-secondary" href="/schedule?week=${encodeURIComponent(previousWeek)}">Previous Week</a>
+            <a class="button button-secondary" href="/schedule?week=${encodeURIComponent(todayWeek)}">Today</a>
+            <a class="button button-secondary" href="/schedule?week=${encodeURIComponent(nextWeek)}">Next Week</a>
+          </nav>
+          ${options.scheduleAvailable === false || weekHasActivities ? '' : '<p class="empty-state week-empty-state">No activities scheduled this week. Add work shifts, school events, or study sessions to see them here.</p>'}
+          <div class="schedule-day-list">${daySections}</div>
+        </section>`;
+}
+
 function renderPage(currentPath, options = {}) {
   const page = pages[currentPath];
   const navigation = Object.entries(pages)
@@ -976,6 +1076,9 @@ function renderPage(currentPath, options = {}) {
   const studyPlannerContent = currentPath === '/study-planner'
     ? renderStudySelection(options)
     : '';
+  const scheduleContent = currentPath === '/schedule'
+    ? renderWeeklySchedule(options)
+    : '';
   const schoolEventScript = currentPath === '/school'
     ? '<script src="/school-events.js" defer></script>'
     : '';
@@ -1005,6 +1108,7 @@ function renderPage(currentPath, options = {}) {
         <p class="page-description">${page.description}</p>
         ${shiftContent}
         ${schoolContent}
+        ${scheduleContent}
         ${studyPlannerContent}
       </section>
     </main>
@@ -1151,8 +1255,129 @@ function getStudyRecommendationData(database, studyDate) {
   };
 }
 
+function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200) {
+  const weekDates = getWeekDates(weekStart);
+  const weekEnd = weekDates[6];
+
+  try {
+    const database = app.locals.database;
+    const shifts = database.prepare(`
+      SELECT id, date, start_time, end_time, workplace
+      FROM work_shifts
+      WHERE date >= ? AND date <= ?
+      ORDER BY date, start_time, id
+    `).all(weekStart, weekEnd);
+    const schoolEvents = database.prepare(`
+      SELECT school_events.id, school_events.title, school_events.type, school_events.date,
+        school_events.start_time, school_events.end_time, school_events.due_time,
+        subjects.name AS subject_name
+      FROM school_events
+      LEFT JOIN subjects ON school_events.subject_id = subjects.id
+      WHERE school_events.date >= ? AND school_events.date <= ?
+      ORDER BY school_events.date, school_events.start_time, school_events.due_time, school_events.id
+    `).all(weekStart, weekEnd);
+    const studySessions = database.prepare(`
+      SELECT study_sessions.id, study_sessions.study_date, study_sessions.duration_minutes,
+        study_sessions.start_time, study_sessions.status, subjects.name AS subject_name
+      FROM study_sessions
+      JOIN subjects ON study_sessions.subject_id = subjects.id
+      WHERE study_sessions.study_date >= ? AND study_sessions.study_date <= ?
+      ORDER BY study_sessions.study_date, study_sessions.start_time, study_sessions.id
+    `).all(weekStart, weekEnd);
+    const activitiesByDate = Object.fromEntries(weekDates.map((date) => [date, []]));
+
+    for (const shift of shifts) {
+      const overnight = shift.end_time < shift.start_time;
+      activitiesByDate[shift.date].push({
+        category: 'work',
+        categoryLabel: 'Work',
+        title: shift.workplace || 'Work shift',
+        type: 'Work shift',
+        timeText: `${shift.start_time}–${shift.end_time}${overnight ? ' (ends next day)' : ''}`,
+        detail: '',
+        sortTime: timeToMinutes(shift.start_time),
+        id: shift.id
+      });
+    }
+
+    const eventTypes = {
+      class: 'Class',
+      exam: 'Exam',
+      assignment: 'Assignment deadline'
+    };
+    for (const schoolEvent of schoolEvents) {
+      let timeText = 'Time not set';
+      let sortTime = Number.POSITIVE_INFINITY;
+      if (schoolEvent.type === 'class' || schoolEvent.type === 'exam') {
+        if (schoolEvent.start_time && schoolEvent.end_time) {
+          timeText = `${schoolEvent.start_time}–${schoolEvent.end_time}`;
+          sortTime = timeToMinutes(schoolEvent.start_time);
+        }
+      } else if (schoolEvent.due_time) {
+        timeText = `Due ${schoolEvent.due_time}`;
+        sortTime = timeToMinutes(schoolEvent.due_time);
+      }
+
+      activitiesByDate[schoolEvent.date].push({
+        category: 'school',
+        categoryLabel: 'School',
+        title: schoolEvent.title,
+        type: eventTypes[schoolEvent.type],
+        timeText,
+        detail: schoolEvent.subject_name ? `Subject: ${schoolEvent.subject_name}` : '',
+        sortTime,
+        id: schoolEvent.id
+      });
+    }
+
+    for (const studySession of studySessions) {
+      const timeText = studySession.start_time
+        ? `${studySession.start_time}–${formatSessionEndTime(studySession.start_time, studySession.duration_minutes)}`
+        : 'Time not set';
+      activitiesByDate[studySession.study_date].push({
+        category: 'study',
+        categoryLabel: 'Study',
+        title: studySession.subject_name,
+        type: 'Study session',
+        timeText,
+        detail: `Duration: ${studySession.duration_minutes} minutes`,
+        status: studySession.status,
+        sortTime: studySession.start_time
+          ? timeToMinutes(studySession.start_time)
+          : Number.POSITIVE_INFINITY,
+        id: studySession.id
+      });
+    }
+
+    for (const activities of Object.values(activitiesByDate)) {
+      activities.sort((first, second) => first.sortTime - second.sortTime
+        || first.category.localeCompare(second.category)
+        || first.title.localeCompare(second.title, undefined, { sensitivity: 'base' })
+        || first.id - second.id);
+    }
+
+    return response.status(status).type('html').send(renderPage('/schedule', {
+      ...options,
+      weekStart,
+      weekDates,
+      activitiesByDate,
+      scheduleAvailable: true
+    }));
+  } catch (error) {
+    console.error('Failed to load weekly schedule:', error);
+    return response.status(500).type('html').send(renderPage('/schedule', {
+      ...options,
+      weekStart,
+      weekDates,
+      activitiesByDate: Object.fromEntries(weekDates.map((date) => [date, []])),
+      scheduleAvailable: false,
+      scheduleError: 'The weekly schedule could not be loaded. Please try again.'
+    }));
+  }
+}
+
 for (const route of Object.keys(pages)) {
-  if (route === '/shifts' || route === '/school' || route === '/study-planner') {
+  if (route === '/schedule' || route === '/shifts' || route === '/school' || route === '/study-planner') {
     continue;
   }
 
@@ -1160,6 +1385,22 @@ for (const route of Object.keys(pages)) {
     response.type('html').send(renderPage(route));
   });
 }
+
+app.get('/schedule', (request, response) => {
+  const today = getLocalDateString();
+  const currentWeek = getMondayDate(dateFromLocalString(today));
+  if (request.query.week === undefined) {
+    return sendWeeklySchedulePage(response, currentWeek);
+  }
+
+  if (typeof request.query.week !== 'string' || !isValidDate(request.query.week)) {
+    return sendWeeklySchedulePage(response, currentWeek, {
+      scheduleError: 'Choose a valid date to view its week.'
+    }, 400);
+  }
+
+  return sendWeeklySchedulePage(response, getMondayDate(dateFromLocalString(request.query.week)));
+});
 
 app.get('/shifts', (request, response) => {
   try {

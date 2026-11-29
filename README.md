@@ -35,6 +35,10 @@ The database is created automatically at `data/shiftmate.db` when the applicatio
 
 Open `/shifts` to add a shift with a date, start time, end time, and optional workplace. Saved shifts appear on the same page, where you can edit them or delete them after confirming. Times use the 24-hour format; an end time earlier than the start time means the shift ends the next day.
 
+## View the weekly schedule
+
+Open `/schedule` to see work shifts, classes, exams, assignment deadlines, and study sessions grouped from Monday through Sunday. Use Previous Week and Next Week to move through the schedule, or Today to return to the current week. Overnight shifts stay under their start date and are marked as ending the next day. Activities without a set time are shown as “Time not set.”
+
 ## Manage subjects
 
 Open `/school` to add subjects with an Easy, Medium, or Difficult level. You can edit or delete saved subjects; deleting one also removes its linked study sessions.
