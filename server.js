@@ -1078,6 +1078,22 @@ function renderScheduleConflicts(conflicts) {
           </section>`;
 }
 
+function renderSkippedSessionReminders(reminders) {
+  const reminderItems = reminders.map((reminder) => `
+            <li class="schedule-reminder-item">
+              <p><strong>Reminder:</strong> You skipped ${escapeHtml(reminder.subject_name)} on ${escapeHtml(reminder.study_date)} (${escapeHtml(reminder.duration_minutes)} minutes).</p>
+              <a class="button button-secondary" href="/study-planner?date=${encodeURIComponent(reminder.study_date)}">Reschedule in Study Planner</a>
+            </li>`).join('');
+
+  return `
+          <section class="schedule-reminders" aria-labelledby="schedule-reminders-title">
+            <h2 id="schedule-reminders-title">Skipped study sessions from yesterday</h2>
+            ${reminders.length === 0
+              ? '<p class="empty-state">No study sessions were skipped yesterday.</p>'
+              : `<ul class="schedule-reminder-list">${reminderItems}</ul>`}
+          </section>`;
+}
+
 function renderWeeklySchedule(options) {
   const weekDates = options.weekDates || [];
   const activitiesByDate = options.activitiesByDate || {};
@@ -1117,6 +1133,7 @@ function renderWeeklySchedule(options) {
             <a class="button button-secondary" href="/schedule?week=${encodeURIComponent(todayWeek)}">Today</a>
             <a class="button button-secondary" href="/schedule?week=${encodeURIComponent(nextWeek)}">Next Week</a>
           </nav>
+          ${options.scheduleAvailable === false ? '' : renderSkippedSessionReminders(options.skippedSessionReminders || [])}
           ${options.scheduleAvailable === false ? '' : renderScheduleConflicts(options.conflicts || [])}
           ${options.scheduleAvailable === false || weekHasActivities ? '' : '<p class="empty-state week-empty-state">No activities scheduled this week. Add work shifts, school events, or study sessions to see them here.</p>'}
           <div class="schedule-day-list">${daySections}</div>
@@ -1493,6 +1510,15 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
       WHERE study_sessions.study_date >= ? AND study_sessions.study_date <= ?
       ORDER BY study_sessions.study_date, study_sessions.start_time, study_sessions.id
     `).all(weekStart, followingDate);
+    const reminderDate = addDaysToLocalDate(getLocalDateString(), -1);
+    const skippedSessionReminders = database.prepare(`
+      SELECT study_sessions.id, study_sessions.study_date, study_sessions.duration_minutes,
+        subjects.name AS subject_name
+      FROM study_sessions
+      JOIN subjects ON study_sessions.subject_id = subjects.id
+      WHERE study_sessions.study_date = ? AND study_sessions.status = 'Skipped'
+      ORDER BY study_sessions.start_time IS NULL, study_sessions.start_time, study_sessions.id
+    `).all(reminderDate);
     const activitiesByDate = Object.fromEntries(weekDates.map((date) => [date, []]));
     const timedActivities = [];
 
@@ -1624,6 +1650,7 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
       weekStart,
       weekDates,
       activitiesByDate,
+      skippedSessionReminders,
       conflicts,
       scheduleAvailable: true
     }));

@@ -499,6 +499,43 @@ h1 {
   margin-bottom: 1rem;
 }
 
+.schedule-reminders {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid #c5dced;
+  border-radius: 0.5rem;
+  background: #f0f7fc;
+  color: #234b67;
+}
+
+.schedule-reminders h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+.schedule-reminder-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schedule-reminder-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+}
+
+.schedule-reminder-item p {
+  flex: 1 1 18rem;
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .schedule-conflicts {
   margin-bottom: 1rem;
   padding: 1rem;
