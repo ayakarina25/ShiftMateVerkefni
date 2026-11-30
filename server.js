@@ -75,6 +75,10 @@ const eventSuccessMessages = {
   deleted: 'School event deleted successfully.'
 };
 
+const earningsSuccessMessages = {
+  wageSaved: 'Hourly wage saved successfully.'
+};
+
 function escapeHtml(value) {
   return String(value)
     .replaceAll('&', '&amp;')
@@ -146,6 +150,22 @@ function validateShift(formValues = {}) {
       workplace
     }
   };
+}
+
+function validateHourlyWage(formValues = {}) {
+  const rawWage = typeof formValues.hourly_wage === 'string'
+    ? formValues.hourly_wage.trim()
+    : '';
+  if (!/^\d+(?:\.\d+)?$/.test(rawWage)) {
+    return { error: 'Enter a valid non-negative hourly wage.' };
+  }
+
+  const hourlyWage = Number(rawWage);
+  if (!Number.isFinite(hourlyWage) || hourlyWage < 0) {
+    return { error: 'Hourly wage must be zero or a positive number.' };
+  }
+
+  return { hourlyWage };
 }
 
 function validateSubject(formValues = {}) {
@@ -1103,6 +1123,74 @@ function renderWeeklySchedule(options) {
         </section>`;
 }
 
+function formatIskAmount(amount) {
+  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(amount)} ISK`;
+}
+
+function renderEarnings(options) {
+  const weekDates = options.weekDates || [];
+  const weekRange = weekDates.length === 7
+    ? `${formatLocalDate(weekDates[0], { month: 'long', day: 'numeric', year: 'numeric' })} – ${formatLocalDate(weekDates[6], { month: 'long', day: 'numeric', year: 'numeric' })}`
+    : '';
+  const previousWeek = addDaysToLocalDate(options.weekStart, -7);
+  const nextWeek = addDaysToLocalDate(options.weekStart, 7);
+  const todayWeek = getMondayDate(dateFromLocalString(getLocalDateString()));
+  const wageValue = options.hourlyWageValues && options.hourlyWageValues.hourly_wage !== undefined
+    ? options.hourlyWageValues.hourly_wage
+    : options.hourlyWage === null
+      ? ''
+      : options.hourlyWage;
+  const grossEarnings = options.hourlyWage === null
+    ? null
+    : options.totalShiftMinutes / 60 * options.hourlyWage;
+
+  return `
+        <section class="earnings-section" aria-labelledby="earnings-title">
+          <h2 class="earnings-period" id="earnings-title">Week of ${escapeHtml(weekRange)}</h2>
+          ${options.earningsError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.earningsError)}</p>` : ''}
+          ${options.successMessage ? `<p class="notice notice-success" role="status">${escapeHtml(options.successMessage)}</p>` : ''}
+          <nav class="week-navigation" aria-label="Earnings week navigation">
+            <a class="button button-secondary" href="/earnings?week=${encodeURIComponent(previousWeek)}">Previous Week</a>
+            <a class="button button-secondary" href="/earnings?week=${encodeURIComponent(todayWeek)}">Today</a>
+            <a class="button button-secondary" href="/earnings?week=${encodeURIComponent(nextWeek)}">Next Week</a>
+          </nav>
+          <form class="earnings-date-form" method="get" action="/earnings">
+            <label>
+              Select a date in the week
+              <input name="week" type="date" required value="${escapeHtml(options.weekStart)}">
+            </label>
+            <button class="button button-secondary" type="submit">View week</button>
+          </form>
+          <form class="earnings-wage-form" method="post" action="/earnings/wage">
+            <input type="hidden" name="week" value="${escapeHtml(options.weekStart)}">
+            <label>
+              Hourly wage (ISK per hour)
+              <input name="hourly_wage" type="number" min="0" step="any" required value="${escapeHtml(wageValue)}">
+            </label>
+            <button class="button button-primary" type="submit">Save hourly wage</button>
+          </form>
+          <section class="earnings-summary" aria-label="Weekly earnings summary">
+            <article class="earnings-summary-item">
+              <h3>Hourly wage</h3>
+              <p>${options.hourlyWage === null ? 'No hourly wage saved' : `${formatIskAmount(options.hourlyWage)} per hour`}</p>
+            </article>
+            <article class="earnings-summary-item">
+              <h3>Total working hours</h3>
+              <p>${escapeHtml(formatShiftDuration(options.totalShiftMinutes))}</p>
+            </article>
+            <article class="earnings-summary-item">
+              <h3>Estimated gross earnings</h3>
+              <p>${grossEarnings === null ? 'Save an hourly wage to calculate earnings' : formatIskAmount(grossEarnings)}</p>
+            </article>
+          </section>
+          ${options.shiftsAvailable === false
+            ? '<p class="empty-state">Work shifts could not be loaded.</p>'
+            : options.shiftCount === 0
+              ? '<p class="empty-state">No work shifts are saved for this week. Add work shifts to see weekly hours and estimated earnings.</p>'
+              : '<p class="earnings-note">Gross earnings are estimates before taxes and exclude breaks, premiums, and deductions.</p>'}
+        </section>`;
+}
+
 function renderPage(currentPath, options = {}) {
   const page = pages[currentPath];
   const navigation = Object.entries(pages)
@@ -1150,6 +1238,9 @@ function renderPage(currentPath, options = {}) {
   const scheduleContent = currentPath === '/schedule'
     ? renderWeeklySchedule(options)
     : '';
+  const earningsContent = currentPath === '/earnings'
+    ? renderEarnings(options)
+    : '';
   const schoolEventScript = currentPath === '/school'
     ? '<script src="/school-events.js" defer></script>'
     : '';
@@ -1181,6 +1272,7 @@ function renderPage(currentPath, options = {}) {
         ${schoolContent}
         ${scheduleContent}
         ${studyPlannerContent}
+        ${earningsContent}
       </section>
     </main>
     <footer class="page-width site-footer">
@@ -1272,6 +1364,50 @@ function sendStudyPlannerPage(response, studyDate, options = {}, status = 200) {
       studyDate,
       selectionError: 'Subjects or saved selections could not be loaded. Please try again.',
       sessionError: 'Study sessions or daily limits could not be loaded. Please try again.'
+    }));
+  }
+}
+
+function sendEarningsPage(response, weekStart, options = {}, status = 200) {
+  const weekDates = getWeekDates(weekStart);
+  const weekEnd = weekDates[6];
+
+  try {
+    const database = app.locals.database;
+    const wageSetting = database
+      .prepare('SELECT hourly_wage FROM settings ORDER BY id LIMIT 1')
+      .get();
+    const shifts = database.prepare(`
+      SELECT start_time, end_time
+      FROM work_shifts
+      WHERE date >= ? AND date <= ?
+      ORDER BY date, start_time, id
+    `).all(weekStart, weekEnd);
+    const totalShiftMinutes = shifts.reduce(
+      (total, shift) => total + getShiftDurationMinutes(shift.start_time, shift.end_time),
+      0
+    );
+
+    return response.status(status).type('html').send(renderPage('/earnings', {
+      ...options,
+      weekStart,
+      weekDates,
+      hourlyWage: wageSetting ? wageSetting.hourly_wage : null,
+      totalShiftMinutes,
+      shiftCount: shifts.length,
+      shiftsAvailable: true
+    }));
+  } catch (error) {
+    console.error('Failed to load earnings information:', error);
+    return response.status(500).type('html').send(renderPage('/earnings', {
+      ...options,
+      weekStart,
+      weekDates,
+      hourlyWage: null,
+      totalShiftMinutes: 0,
+      shiftCount: 0,
+      shiftsAvailable: false,
+      earningsError: 'Hourly wage or work shifts could not be loaded. Please try again.'
     }));
   }
 }
@@ -1505,7 +1641,7 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
 }
 
 for (const route of Object.keys(pages)) {
-  if (route === '/schedule' || route === '/shifts' || route === '/school' || route === '/study-planner') {
+  if (route === '/schedule' || route === '/shifts' || route === '/school' || route === '/study-planner' || route === '/earnings') {
     continue;
   }
 
@@ -1528,6 +1664,65 @@ app.get('/schedule', (request, response) => {
   }
 
   return sendWeeklySchedulePage(response, getMondayDate(dateFromLocalString(request.query.week)));
+});
+
+app.get('/earnings', (request, response) => {
+  const today = getLocalDateString();
+  const currentWeek = getMondayDate(dateFromLocalString(today));
+  const successMessage = earningsSuccessMessages[request.query.success];
+  if (request.query.week === undefined) {
+    return sendEarningsPage(response, currentWeek, { successMessage });
+  }
+
+  if (typeof request.query.week !== 'string' || !isValidDate(request.query.week)) {
+    return sendEarningsPage(response, currentWeek, {
+      successMessage,
+      earningsError: 'Choose a valid date to view its week.'
+    }, 400);
+  }
+
+  return sendEarningsPage(response, getMondayDate(dateFromLocalString(request.query.week)), { successMessage });
+});
+
+app.post('/earnings/wage', (request, response) => {
+  const today = getLocalDateString();
+  const currentWeek = getMondayDate(dateFromLocalString(today));
+  const submittedWeek = typeof request.body.week === 'string' && isValidDate(request.body.week)
+    ? getMondayDate(dateFromLocalString(request.body.week))
+    : currentWeek;
+  const wageResult = validateHourlyWage(request.body);
+
+  if (typeof request.body.week !== 'string' || !isValidDate(request.body.week)) {
+    return sendEarningsPage(response, submittedWeek, {
+      hourlyWageValues: request.body,
+      earningsError: 'Choose a valid week before saving the hourly wage.'
+    }, 400);
+  }
+  if (wageResult.error) {
+    return sendEarningsPage(response, submittedWeek, {
+      hourlyWageValues: request.body,
+      earningsError: wageResult.error
+    }, 400);
+  }
+
+  try {
+    const updateResult = app.locals.database
+      .prepare('UPDATE settings SET hourly_wage = ?')
+      .run(wageResult.hourlyWage);
+    if (updateResult.changes === 0) {
+      app.locals.database
+        .prepare('INSERT INTO settings (hourly_wage) VALUES (?)')
+        .run(wageResult.hourlyWage);
+    }
+
+    return response.redirect(303, `/earnings?week=${encodeURIComponent(submittedWeek)}&success=wageSaved`);
+  } catch (error) {
+    console.error('Failed to save hourly wage:', error);
+    return sendEarningsPage(response, submittedWeek, {
+      hourlyWageValues: request.body,
+      earningsError: 'The hourly wage could not be saved. Please try again.'
+    }, 500);
+  }
 });
 
 app.get('/shifts', (request, response) => {

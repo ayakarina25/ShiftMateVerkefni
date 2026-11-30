@@ -41,6 +41,10 @@ Open `/schedule` to see work shifts, classes, exams, assignment deadlines, and s
 
 The Weekly Schedule also warns when timed activities overlap, including overnight work shifts and activities after midnight. An activity ending exactly when another begins is not a conflict. Untimed assignments, untimed exams, and study sessions without a start time are ignored. Warnings are recalculated from saved activities whenever the page loads.
 
+## View working hours and earnings
+
+Open `/earnings` to save or update your hourly wage and view the total shift hours and estimated gross earnings for a selected Monday–Sunday week. Overnight shifts count through the following midnight. Earnings are calculated before taxes and exclude breaks, premiums, and deductions.
+
 ## Manage subjects
 
 Open `/school` to add subjects with an Easy, Medium, or Difficult level. You can edit or delete saved subjects; deleting one also removes its linked study sessions.
