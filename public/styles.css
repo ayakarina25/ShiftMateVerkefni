@@ -499,6 +499,37 @@ h1 {
   margin-bottom: 1rem;
 }
 
+.schedule-conflicts {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid #e8bcbc;
+  border-radius: 0.5rem;
+  background: #fff3f3;
+  color: #7c2424;
+}
+
+.schedule-conflicts h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+.schedule-conflict-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.schedule-conflict-item p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.schedule-conflict-item p + p {
+  margin-top: 0.25rem;
+}
+
 .schedule-day-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

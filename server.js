@@ -484,6 +484,52 @@ function formatSessionEndTime(startTime, durationMinutes) {
   return `${hours}:${minutes}`;
 }
 
+function getDateOrdinal(dateString) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  return Math.floor(Date.UTC(year, month - 1, day) / (24 * 60 * 60 * 1000));
+}
+
+function formatAbsoluteMinute(absoluteMinute) {
+  const dayOffset = Math.floor(absoluteMinute / (24 * 60));
+  const minuteOfDay = absoluteMinute - dayOffset * 24 * 60;
+  const date = new Date(dayOffset * 24 * 60 * 60 * 1000);
+  const dateString = date.toISOString().slice(0, 10);
+  const hours = String(Math.floor(minuteOfDay / 60)).padStart(2, '0');
+  const minutes = String(minuteOfDay % 60).padStart(2, '0');
+  return `${dateString} ${hours}:${minutes}`;
+}
+
+function findScheduleConflicts(timedActivities) {
+  const conflicts = [];
+  for (let firstIndex = 0; firstIndex < timedActivities.length; firstIndex += 1) {
+    const first = timedActivities[firstIndex];
+    for (let secondIndex = firstIndex + 1; secondIndex < timedActivities.length; secondIndex += 1) {
+      const second = timedActivities[secondIndex];
+      if (first.startMinute >= second.endMinute || second.startMinute >= first.endMinute) {
+        continue;
+      }
+
+      if (!first.inWeek && !second.inWeek) {
+        continue;
+      }
+
+      const overlapStart = Math.max(first.startMinute, second.startMinute);
+      const overlapEnd = Math.min(first.endMinute, second.endMinute);
+      conflicts.push({
+        first,
+        second,
+        overlapStart,
+        overlapEnd,
+        overlapText: `${formatAbsoluteMinute(overlapStart)} to ${formatAbsoluteMinute(overlapEnd)}`
+      });
+    }
+  }
+
+  return conflicts.sort((first, second) => first.overlapStart - second.overlapStart
+    || first.first.title.localeCompare(second.first.title, undefined, { sensitivity: 'base' })
+    || first.second.title.localeCompare(second.second.title, undefined, { sensitivity: 'base' }));
+}
+
 function renderShiftForm(editingShift, formValues, errorMessage) {
   const isEditing = Boolean(editingShift);
   const values = formValues || editingShift || {};
@@ -988,6 +1034,30 @@ function renderScheduleActivity(activity) {
             </li>`;
 }
 
+function renderScheduleConflicts(conflicts) {
+  if (conflicts.length === 0) {
+    return '';
+  }
+
+  const formatActivity = (activity) => {
+    const timeRange = activity.date === activity.endDate
+      ? `${activity.date} ${activity.startTime}–${activity.endTime}`
+      : `${activity.date} ${activity.startTime}–${activity.endDate} ${activity.endTime}`;
+    return `${activity.title} (${activity.type}, ${timeRange})`;
+  };
+  const items = conflicts.map((conflict) => `
+            <li class="schedule-conflict-item">
+              <p><strong>${escapeHtml(formatActivity(conflict.first))}</strong> overlaps <strong>${escapeHtml(formatActivity(conflict.second))}</strong>.</p>
+              <p><strong>Overlapping time:</strong> ${escapeHtml(conflict.overlapText)}</p>
+            </li>`).join('');
+
+  return `
+          <section class="schedule-conflicts" aria-labelledby="schedule-conflicts-title">
+            <h2 id="schedule-conflicts-title">Conflict warnings</h2>
+            <ul class="schedule-conflict-list">${items}</ul>
+          </section>`;
+}
+
 function renderWeeklySchedule(options) {
   const weekDates = options.weekDates || [];
   const activitiesByDate = options.activitiesByDate || {};
@@ -1027,6 +1097,7 @@ function renderWeeklySchedule(options) {
             <a class="button button-secondary" href="/schedule?week=${encodeURIComponent(todayWeek)}">Today</a>
             <a class="button button-secondary" href="/schedule?week=${encodeURIComponent(nextWeek)}">Next Week</a>
           </nav>
+          ${options.scheduleAvailable === false ? '' : renderScheduleConflicts(options.conflicts || [])}
           ${options.scheduleAvailable === false || weekHasActivities ? '' : '<p class="empty-state week-empty-state">No activities scheduled this week. Add work shifts, school events, or study sessions to see them here.</p>'}
           <div class="schedule-day-list">${daySections}</div>
         </section>`;
@@ -1258,6 +1329,8 @@ function getStudyRecommendationData(database, studyDate) {
 function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200) {
   const weekDates = getWeekDates(weekStart);
   const weekEnd = weekDates[6];
+  const previousDate = addDaysToLocalDate(weekStart, -1);
+  const followingDate = addDaysToLocalDate(weekEnd, 1);
 
   try {
     const database = app.locals.database;
@@ -1266,7 +1339,7 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
       FROM work_shifts
       WHERE date >= ? AND date <= ?
       ORDER BY date, start_time, id
-    `).all(weekStart, weekEnd);
+    `).all(previousDate, followingDate);
     const schoolEvents = database.prepare(`
       SELECT school_events.id, school_events.title, school_events.type, school_events.date,
         school_events.start_time, school_events.end_time, school_events.due_time,
@@ -1275,7 +1348,7 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
       LEFT JOIN subjects ON school_events.subject_id = subjects.id
       WHERE school_events.date >= ? AND school_events.date <= ?
       ORDER BY school_events.date, school_events.start_time, school_events.due_time, school_events.id
-    `).all(weekStart, weekEnd);
+    `).all(weekStart, followingDate);
     const studySessions = database.prepare(`
       SELECT study_sessions.id, study_sessions.study_date, study_sessions.duration_minutes,
         study_sessions.start_time, study_sessions.status, subjects.name AS subject_name
@@ -1283,12 +1356,14 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
       JOIN subjects ON study_sessions.subject_id = subjects.id
       WHERE study_sessions.study_date >= ? AND study_sessions.study_date <= ?
       ORDER BY study_sessions.study_date, study_sessions.start_time, study_sessions.id
-    `).all(weekStart, weekEnd);
+    `).all(weekStart, followingDate);
     const activitiesByDate = Object.fromEntries(weekDates.map((date) => [date, []]));
+    const timedActivities = [];
 
     for (const shift of shifts) {
       const overnight = shift.end_time < shift.start_time;
-      activitiesByDate[shift.date].push({
+      const shiftEndDate = overnight ? addDaysToLocalDate(shift.date, 1) : shift.date;
+      const activity = {
         category: 'work',
         categoryLabel: 'Work',
         title: shift.workplace || 'Work shift',
@@ -1297,6 +1372,21 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
         detail: '',
         sortTime: timeToMinutes(shift.start_time),
         id: shift.id
+      };
+      if (shift.date >= weekStart && shift.date <= weekEnd) {
+        activitiesByDate[shift.date].push(activity);
+      }
+      const startMinute = getDateOrdinal(shift.date) * 24 * 60 + timeToMinutes(shift.start_time);
+      timedActivities.push({
+        title: activity.title,
+        type: activity.type,
+        date: shift.date,
+        startTime: shift.start_time,
+        endTime: shift.end_time,
+        endDate: shiftEndDate,
+        startMinute,
+        endMinute: getDateOrdinal(shiftEndDate) * 24 * 60 + timeToMinutes(shift.end_time),
+        inWeek: shift.date >= weekStart && shift.date <= weekEnd
       });
     }
 
@@ -1308,8 +1398,11 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
     for (const schoolEvent of schoolEvents) {
       let timeText = 'Time not set';
       let sortTime = Number.POSITIVE_INFINITY;
+      const hasTimedInterval = (schoolEvent.type === 'class' || schoolEvent.type === 'exam')
+        && schoolEvent.start_time
+        && schoolEvent.end_time;
       if (schoolEvent.type === 'class' || schoolEvent.type === 'exam') {
-        if (schoolEvent.start_time && schoolEvent.end_time) {
+        if (hasTimedInterval) {
           timeText = `${schoolEvent.start_time}–${schoolEvent.end_time}`;
           sortTime = timeToMinutes(schoolEvent.start_time);
         }
@@ -1318,7 +1411,7 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
         sortTime = timeToMinutes(schoolEvent.due_time);
       }
 
-      activitiesByDate[schoolEvent.date].push({
+      const activity = {
         category: 'school',
         categoryLabel: 'School',
         title: schoolEvent.title,
@@ -1327,14 +1420,30 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
         detail: schoolEvent.subject_name ? `Subject: ${schoolEvent.subject_name}` : '',
         sortTime,
         id: schoolEvent.id
-      });
+      };
+      if (schoolEvent.date >= weekStart && schoolEvent.date <= weekEnd) {
+        activitiesByDate[schoolEvent.date].push(activity);
+      }
+      if (hasTimedInterval) {
+        timedActivities.push({
+          title: schoolEvent.title,
+          type: eventTypes[schoolEvent.type],
+          date: schoolEvent.date,
+          startTime: schoolEvent.start_time,
+          endTime: schoolEvent.end_time,
+          endDate: schoolEvent.date,
+          startMinute: getDateOrdinal(schoolEvent.date) * 24 * 60 + timeToMinutes(schoolEvent.start_time),
+          endMinute: getDateOrdinal(schoolEvent.date) * 24 * 60 + timeToMinutes(schoolEvent.end_time),
+          inWeek: schoolEvent.date >= weekStart && schoolEvent.date <= weekEnd
+        });
+      }
     }
 
     for (const studySession of studySessions) {
       const timeText = studySession.start_time
         ? `${studySession.start_time}–${formatSessionEndTime(studySession.start_time, studySession.duration_minutes)}`
         : 'Time not set';
-      activitiesByDate[studySession.study_date].push({
+      const activity = {
         category: 'study',
         categoryLabel: 'Study',
         title: studySession.subject_name,
@@ -1346,7 +1455,24 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
           ? timeToMinutes(studySession.start_time)
           : Number.POSITIVE_INFINITY,
         id: studySession.id
-      });
+      };
+      if (studySession.study_date >= weekStart && studySession.study_date <= weekEnd) {
+        activitiesByDate[studySession.study_date].push(activity);
+      }
+      if (studySession.start_time) {
+        const sessionEndTime = formatSessionEndTime(studySession.start_time, studySession.duration_minutes);
+        timedActivities.push({
+          title: studySession.subject_name,
+          type: `Study session (${studySession.status})`,
+          date: studySession.study_date,
+          startTime: studySession.start_time,
+          endTime: sessionEndTime,
+          endDate: studySession.study_date,
+          startMinute: getDateOrdinal(studySession.study_date) * 24 * 60 + timeToMinutes(studySession.start_time),
+          endMinute: getDateOrdinal(studySession.study_date) * 24 * 60 + timeToMinutes(sessionEndTime),
+          inWeek: studySession.study_date >= weekStart && studySession.study_date <= weekEnd
+        });
+      }
     }
 
     for (const activities of Object.values(activitiesByDate)) {
@@ -1355,12 +1481,14 @@ function sendWeeklySchedulePage(response, weekStart, options = {}, status = 200)
         || first.title.localeCompare(second.title, undefined, { sensitivity: 'base' })
         || first.id - second.id);
     }
+    const conflicts = findScheduleConflicts(timedActivities);
 
     return response.status(status).type('html').send(renderPage('/schedule', {
       ...options,
       weekStart,
       weekDates,
       activitiesByDate,
+      conflicts,
       scheduleAvailable: true
     }));
   } catch (error) {

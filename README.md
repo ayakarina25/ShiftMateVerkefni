@@ -39,6 +39,8 @@ Open `/shifts` to add a shift with a date, start time, end time, and optional wo
 
 Open `/schedule` to see work shifts, classes, exams, assignment deadlines, and study sessions grouped from Monday through Sunday. Use Previous Week and Next Week to move through the schedule, or Today to return to the current week. Overnight shifts stay under their start date and are marked as ending the next day. Activities without a set time are shown as “Time not set.”
 
+The Weekly Schedule also warns when timed activities overlap, including overnight work shifts and activities after midnight. An activity ending exactly when another begins is not a conflict. Untimed assignments, untimed exams, and study sessions without a start time are ignored. Warnings are recalculated from saved activities whenever the page loads.
+
 ## Manage subjects
 
 Open `/school` to add subjects with an Easy, Medium, or Difficult level. You can edit or delete saved subjects; deleting one also removes its linked study sessions.
