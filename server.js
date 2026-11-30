@@ -12,8 +12,8 @@ app.use(express.static(path.join(__dirname, 'public')));
 const pages = {
   '/': {
     label: 'Home',
-    title: 'Home',
-    description: 'Welcome to ShiftMate. Keep work, school, and study plans in one place.'
+    title: 'Welcome to ShiftMate',
+    description: 'Plan your work shifts, school events, and study sessions in one place.'
   },
   '/schedule': {
     label: 'Weekly Schedule',
@@ -897,7 +897,8 @@ function renderStudyRecommendations(options, studyDate) {
 
   if (recommendations.length === 0) {
     return `
-        <section class="study-section" aria-labelledby="recommendations-title">
+        <section class="study-section study-workflow-step" data-step="4" aria-labelledby="recommendations-title">
+          <p class="workflow-step-label">Step 4</p>
           <h2 id="recommendations-title">Study recommendations</h2>
           <p class="section-description">Get a suggested study-time split for the subjects saved for this date. Recommendations are not saved as sessions until you choose to save them.</p>
           ${options.recommendationError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.recommendationError)}</p>` : ''}
@@ -928,7 +929,8 @@ function renderStudyRecommendations(options, studyDate) {
   }).join('');
 
   return `
-        <section class="study-section" aria-labelledby="recommendations-title">
+        <section class="study-section study-workflow-step" data-step="4" aria-labelledby="recommendations-title">
+          <p class="workflow-step-label">Step 4</p>
           <h2 id="recommendations-title">Study recommendations</h2>
           ${options.recommendationError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.recommendationError)}</p>` : ''}
           <p class="section-description">Available time: ${escapeHtml(options.recommendationAvailableMinutes)} minutes. Edit the minutes or uncheck subjects you do not want to save. No session is created until you submit the save form.</p>
@@ -963,52 +965,9 @@ function renderStudySelection(options) {
                     <span>${escapeHtml(subject.name)} <span class="difficulty-hint">(${escapeHtml(subject.difficulty)})</span></span>
                   </label>
                 </li>`).join('');
-
-  return `
-        <section class="study-date-section" aria-labelledby="study-date-title">
-          <h2 id="study-date-title">Choose a study date</h2>
-          <form class="study-date-form" method="get" action="/study-planner">
-            <label>
-              Study date
-              <input name="date" type="date" required value="${escapeHtml(studyDate)}">
-            </label>
-            <div class="form-actions">
-              <button class="button button-secondary" type="submit">View date</button>
-            </div>
-          </form>
-        </section>
-        ${options.studySuccessMessage ? `<p class="notice notice-success" role="status">${escapeHtml(options.studySuccessMessage)}</p>` : ''}
-        <section class="study-section" aria-labelledby="daily-limit-title">
-          <h2 id="daily-limit-title">Daily study limit</h2>
-          ${options.dailyLimitError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.dailyLimitError)}</p>` : ''}
-          <p class="section-description">${dailyLimit
-            ? `Saved limit for ${escapeHtml(studyDate)}: ${escapeHtml(dailyLimit.max_minutes)} minutes.`
-            : 'No daily study limit has been saved for this date yet.'}</p>
-          <form class="study-limit-form" method="post" action="/study-planner/limits">
-            <input type="hidden" name="study_date" value="${escapeHtml(studyDate)}">
-            <label>
-              Maximum study duration (minutes)
-              <input name="max_minutes" type="number" min="0" step="1" required value="${escapeHtml(limitInputValue)}">
-            </label>
-            <div class="form-actions">
-              <button class="button button-primary" type="submit">Save daily limit</button>
-            </div>
-          </form>
-        </section>
-        <section class="study-section" aria-labelledby="study-sessions-title">
-          <h2 id="study-sessions-title">Study sessions for ${escapeHtml(studyDate)}</h2>
-          ${options.sessionError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.sessionError)}</p>` : ''}
-          <div class="study-totals" aria-live="polite">
-            <p><strong>Active study duration:</strong> ${activeMinutes} minutes</p>
-            <p><strong>Remaining today:</strong> ${remainingMinutes === null ? 'Set a daily limit first' : `${Math.max(0, remainingMinutes)} minutes`}</p>
-          </div>
-          ${options.sessionsAvailable === false
-            ? '<p class="empty-state">Study sessions could not be loaded. Please try again.</p>'
-            : renderStudySessionList(options.studySessions || [])}
-        </section>
-          ${renderStudyRecommendations(options, studyDate)}
-        ${renderStudySessionForm(options.editingSession, options.sessionFormValues, subjects, options.sessionFormError, studyDate)}
-        <section class="selection-section" aria-labelledby="selection-title">
+  const subjectSelectionSection = `
+        <section class="selection-section study-workflow-step" data-step="2" aria-labelledby="selection-title">
+          <p class="workflow-step-label">Step 2</p>
           <h2 id="selection-title">Choose subjects for a day</h2>
           <p class="section-description">Save subjects you may want to focus on. This selection does not create study sessions.</p>
           ${options.selectionSuccessMessage ? `<p class="notice notice-success" role="status">${escapeHtml(options.selectionSuccessMessage)}</p>` : ''}
@@ -1032,6 +991,61 @@ function renderStudySelection(options) {
             </div>
           </form>`}
         </section>`;
+
+  return `
+        <section class="study-date-section study-workflow-step" data-step="1" aria-labelledby="study-date-title">
+          <p class="workflow-step-label">Step 1</p>
+          <h2 id="study-date-title">Choose a study date</h2>
+          <p class="section-description">Choose the date you want to plan or review.</p>
+          <form class="study-date-form" method="get" action="/study-planner">
+            <label>
+              Study date
+              <input name="date" type="date" required value="${escapeHtml(studyDate)}">
+            </label>
+            <div class="form-actions">
+              <button class="button button-secondary" type="submit">View date</button>
+            </div>
+          </form>
+        </section>
+        ${options.studySuccessMessage ? `<p class="notice notice-success" role="status">${escapeHtml(options.studySuccessMessage)}</p>` : ''}
+        ${subjectSelectionSection}
+        <section class="study-section study-workflow-step" data-step="3" aria-labelledby="daily-limit-title">
+          <p class="workflow-step-label">Step 3</p>
+          <h2 id="daily-limit-title">Daily study limit</h2>
+          <p class="section-description">Set the maximum study time you want to plan for this date.</p>
+          ${options.dailyLimitError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.dailyLimitError)}</p>` : ''}
+          <p class="section-description">${dailyLimit
+            ? `Saved limit for ${escapeHtml(studyDate)}: ${escapeHtml(dailyLimit.max_minutes)} minutes.`
+            : 'No daily study limit has been saved for this date yet.'}</p>
+          <form class="study-limit-form" method="post" action="/study-planner/limits">
+            <input type="hidden" name="study_date" value="${escapeHtml(studyDate)}">
+            <label>
+              Maximum study duration (minutes)
+              <input name="max_minutes" type="number" min="0" step="1" required value="${escapeHtml(limitInputValue)}">
+            </label>
+            <div class="form-actions">
+              <button class="button button-primary" type="submit">Save daily limit</button>
+            </div>
+          </form>
+        </section>
+        ${renderStudyRecommendations(options, studyDate)}
+        <section class="study-session-stage study-workflow-step" data-step="5" aria-labelledby="study-sessions-title">
+          <p class="workflow-step-label">Step 5</p>
+          <section class="study-section" aria-labelledby="study-sessions-title">
+            <h2 id="study-sessions-title">Study sessions for ${escapeHtml(studyDate)}</h2>
+            <p class="section-description">Review session status, edit or reschedule sessions, and remove planned sessions.</p>
+            ${options.sessionError ? `<p class="notice notice-error" role="alert">${escapeHtml(options.sessionError)}</p>` : ''}
+            <div class="study-totals" aria-live="polite">
+              <p><strong>Active study duration:</strong> ${activeMinutes} minutes</p>
+              <p><strong>Remaining today:</strong> ${remainingMinutes === null ? 'Set a daily limit first' : `${Math.max(0, remainingMinutes)} minutes`}</p>
+            </div>
+            ${options.sessionsAvailable === false
+              ? '<p class="empty-state">Study sessions could not be loaded. Please try again.</p>'
+              : renderStudySessionList(options.studySessions || [])}
+          </section>
+          ${renderStudySessionForm(options.editingSession, options.sessionFormValues, subjects, options.sessionFormError, studyDate)}
+        </section>
+        `;
 }
 
 function renderScheduleActivity(activity) {
@@ -1232,22 +1246,57 @@ function renderPage(currentPath, options = {}) {
     : '';
   const schoolContent = currentPath === '/school'
     ? `
-        ${options.subjectSuccessMessage ? `<p class="notice notice-success" role="status">${escapeHtml(options.subjectSuccessMessage)}</p>` : ''}
-        ${renderSubjectForm(options.editingSubject, options.formValues, options.formError)}
-        <section class="subject-section" aria-labelledby="saved-subjects-title">
-          <h2 id="saved-subjects-title">Saved subjects</h2>
-          ${options.subjectsAvailable === false
-            ? '<p class="empty-state">Saved subjects are unavailable right now.</p>'
-            : renderSubjectList(options.subjects || [])}
-        </section>
-        ${options.eventSuccessMessage ? `<p class="notice notice-success" role="status">${escapeHtml(options.eventSuccessMessage)}</p>` : ''}
-        ${renderSchoolEventForm(options.editingEvent, options.eventFormValues, options.subjects || [], options.eventFormError)}
-        <section class="event-section" aria-labelledby="saved-events-title">
-          <h2 id="saved-events-title">Saved school events</h2>
-          ${options.eventsAvailable === false
-            ? '<p class="empty-state">Saved school events are unavailable right now.</p>'
-            : renderSchoolEventList(options.schoolEvents || [])}
-        </section>`
+        <div class="school-layout">
+          <section class="school-column" aria-labelledby="school-subjects-title">
+            <h2 id="school-subjects-title">Subjects</h2>
+            <p class="section-description">Add subjects and keep their difficulty levels up to date.</p>
+            ${options.subjectSuccessMessage ? `<p class="notice notice-success" role="status">${escapeHtml(options.subjectSuccessMessage)}</p>` : ''}
+            ${renderSubjectForm(options.editingSubject, options.formValues, options.formError)}
+            <section class="subject-section" aria-labelledby="saved-subjects-title">
+              <h2 id="saved-subjects-title">Saved subjects</h2>
+              ${options.subjectsAvailable === false
+                ? '<p class="empty-state">Saved subjects are unavailable right now.</p>'
+                : renderSubjectList(options.subjects || [])}
+            </section>
+          </section>
+          <section class="school-column" aria-labelledby="school-events-title">
+            <h2 id="school-events-title">School events</h2>
+            <p class="section-description">Manage classes, exams, and assignment deadlines.</p>
+            ${options.eventSuccessMessage ? `<p class="notice notice-success" role="status">${escapeHtml(options.eventSuccessMessage)}</p>` : ''}
+            ${renderSchoolEventForm(options.editingEvent, options.eventFormValues, options.subjects || [], options.eventFormError)}
+            <section class="event-section" aria-labelledby="saved-events-title">
+              <h2 id="saved-events-title">Saved school events</h2>
+              ${options.eventsAvailable === false
+                ? '<p class="empty-state">Saved school events are unavailable right now.</p>'
+                : renderSchoolEventList(options.schoolEvents || [])}
+            </section>
+          </section>
+        </div>`
+    : '';
+  const homeContent = currentPath === '/'
+    ? `
+        <nav class="home-navigation" aria-label="ShiftMate sections">
+          <a class="home-navigation-card" href="/schedule">
+            <h2>Weekly Schedule</h2>
+            <p>See work, school, and study plans together for the week.</p>
+          </a>
+          <a class="home-navigation-card" href="/shifts">
+            <h2>Work Shifts</h2>
+            <p>Add shifts and review your saved work hours.</p>
+          </a>
+          <a class="home-navigation-card" href="/school">
+            <h2>School</h2>
+            <p>Organize subjects, classes, exams, and assignments.</p>
+          </a>
+          <a class="home-navigation-card" href="/study-planner">
+            <h2>Study Planner</h2>
+            <p>Choose subjects, set study limits, and manage sessions.</p>
+          </a>
+          <a class="home-navigation-card" href="/earnings">
+            <h2>Earnings</h2>
+            <p>Review weekly work hours and estimated gross earnings.</p>
+          </a>
+        </nav>`
     : '';
   const studyPlannerContent = currentPath === '/study-planner'
     ? renderStudySelection(options)
@@ -1285,6 +1334,7 @@ function renderPage(currentPath, options = {}) {
         <p class="page-kicker">Work, school, and study in balance</p>
         <h1 id="page-title">${page.title}</h1>
         <p class="page-description">${page.description}</p>
+        ${homeContent}
         ${shiftContent}
         ${schoolContent}
         ${scheduleContent}
